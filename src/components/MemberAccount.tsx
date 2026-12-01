@@ -120,7 +120,8 @@ function ChangePassword({ onChanged }: { onChanged(member: MemberSession): void 
 
 /**
  * "Show me on leaderboards" (#49): the member's own choice, off until they
- * turn it on; saved at once, with the outcome in a live region.
+ * turn it on, for every public board, the ranked board included (#92);
+ * saved at once, with the outcome in a live region.
  */
 function LeaderboardOptIn() {
   const { t, error } = useI18n();
@@ -175,7 +176,7 @@ function LeaderboardOptIn() {
 /** The member menu (#17): who is signed in, leaderboards (#49), the password change and Sign out. */
 export function AccountDialog({ member, leaderboards = false, onClose, onChanged, onSignedOut, returnFocusRef }: {
   member: MemberSession;
-  /** `leaderboards.enabled` (#49): offer the opt-in. */
+  /** Any public board, `leaderboards.enabled` (#49) or `ranked.enabled` (#66): offer the opt-in (#92). */
   leaderboards?: boolean;
   onClose(): void;
   onChanged(member: MemberSession): void;

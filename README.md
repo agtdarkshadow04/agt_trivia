@@ -389,8 +389,9 @@ many are shown. To take an unwanted name off the boards, the Admin renames or de
 ### Ranked mode
 
 Ranked mode is off by default (`ranked.enabled`). While it is on, signed-in members play **ranked runs**, and one
-public **ranked board** lists the members who turned on **Show me on leaderboards** in their account. Practice, the
-quizzes described above, stays as it is and never counts on the ranked board.
+public **ranked board** lists the members who turned on **Show me on leaderboards** in their account, which offers it
+while Ranked mode or the per-category leaderboards are on. Practice, the quizzes described above, stays as it is and
+never counts on the ranked board.
 
 Members open it with **Ranked** in the header (`/?page=ranked`), which shows the rules and their rating. **Start
 ranked run** brings the questions one by one, each with a countdown; **Submit answer** (or the answer's letter and
