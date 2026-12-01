@@ -237,7 +237,7 @@ export function Layout({ siteTitle, supportUrl, member, status, reviewCount, lea
       {accountOpen && member && (
         <AccountDialog
           member={member}
-          leaderboards={leaderboards}
+          leaderboards={leaderboards || ranked}
           returnFocusRef={accountButton}
           onClose={() => setAccountOpen(false)}
           onChanged={onMemberChanged}

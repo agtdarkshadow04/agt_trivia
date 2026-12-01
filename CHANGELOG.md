@@ -4,6 +4,14 @@ All notable changes to AGT Galactic Trivia are documented in this file. The form
 [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/), and the project uses
 [Semantic Versioning](https://semver.org/) as the AGT Web Application Specification requires (§21).
 
+## [2.2.1] - Unreleased
+
+### Fixed
+
+- **Show me on leaderboards** is in the account menu whenever Ranked mode is on, not only while the per-category
+  leaderboards are. Before, with leaderboards off, members could see the ranked board but had no way to appear on
+  it. Its help text now names the ranked board too (#92).
+
 ## [2.2.0] - 2026-11-21
 
 ### Added

@@ -129,7 +129,15 @@ test('a question the member does not answer in time scores nothing, and the run 
 test('the ranked board lists the members who chose to appear, for visitors too, and My scores shows the member\'s standing', async ({ page, browser }) => {
   const watched = await watchPage(page);
   await signIn(page);
-  expect((await page.request.put('/api/member/preferences', { headers: { 'x-agt-request': '1' }, data: { leaderboardOptIn: true } })).status()).toBe(200);
+  // #92: with the per-category leaderboards off, the account menu still offers the opt-in the ranked board needs.
+  expect((await (await page.request.get('/api/settings/public')).json()).leaderboards).toBe(false);
+  await page.getByRole('button', { name: 'Account' }).click();
+  const account = page.getByRole('dialog', { name: 'Account' });
+  const optIn = account.getByLabel('Show me on leaderboards');
+  await expect(optIn).toBeEnabled();
+  await optIn.check();
+  await expect(account.getByRole('status').filter({ hasText: 'You now appear on the leaderboards.' })).toBeVisible();
+  await account.getByRole('button', { name: 'Close' }).click();
   // A finished run of this test's own, so the member is on the board.
   await page.goto('/?page=ranked');
   await page.getByRole('button', { name: /Start ranked run|Start a new run/ }).click();
