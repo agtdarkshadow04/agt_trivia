@@ -98,6 +98,8 @@ export function publicSettings(context: AppContext): PublicSettings {
     supportUrl: values['site.supportUrl'],
     quizShortLength: values['quiz.shortLength'],
     quizLongLength: values['quiz.longLength'],
+    iam: { signIn: iamStatus(context, values).available },
+    // Deprecated since 2.3.0 (VER-10): the same value as `iam.signIn`, removed in 3.0.0.
     agtSignIn: iamStatus(context, values).available,
     leaderboards: values['leaderboards.enabled'],
     ranked: values['ranked.enabled'],
