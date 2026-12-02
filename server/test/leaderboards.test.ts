@@ -77,7 +77,7 @@ describe('leaderboards', () => {
     assert.equal((await preferences('ada', 'yes' as unknown as boolean)).statusCode, 400);
     const turnedOn = await preferences('ada', true);
     assert.equal(turnedOn.statusCode, 200);
-    assert.deepEqual(turnedOn.json(), { leaderboardOptIn: true });
+    assert.deepEqual(turnedOn.json(), { preferences: { leaderboardOptIn: true }, notices: [] }, 'API-2 (#63)');
     assert.deepEqual((await preferences('bob')).json(), { leaderboardOptIn: false }, 'nobody else changed');
     const entry = context.logs.listAudit({}, null, 100).find((candidate) => candidate.action === 'replaceMemberPreferences')!;
     assert.deepEqual(entry.details, { leaderboardOptIn: true });

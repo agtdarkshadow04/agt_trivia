@@ -55,13 +55,13 @@ export const reportRoutes: readonly RouteDefinition[] = [
     operationId: 'reportQuestion',
     tag: 'reports',
     summary: 'Report a problem with an approved question.',
-    description: 'Any signed-in member. At most one open report per member and question (`409 report_exists`); a question that is not approved answers 404. Deprecated response shape: the bare report becomes `{ report, notices }` (API-2) in 3.0.0 (#63).',
-    schema: { params: S.QuestionIdParams, body: S.ReportCreateBody, response: { 201: S.QuestionReport } },
+    description: 'Any signed-in member. At most one open report per member and question (`409 report_exists`); a question that is not approved answers 404.',
+    schema: { params: S.QuestionIdParams, body: S.ReportCreateBody, response: { 201: S.ReportCreated } },
     handler: (context, request, reply) => {
       const report = service(context, request).create(idOf(request), request.body as ReportInput);
       request.audit = { targetType: 'report', targetId: report.id, details: { questionId: report.questionId, reason: report.reason, note: report.note !== '' } };
       reply.code(201);
-      return report;
+      return { report, notices: [] };
     },
   },
   {

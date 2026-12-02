@@ -148,6 +148,11 @@ export const MemberPreferences = object({
   leaderboardOptIn: Type.Boolean({ description: 'Whether the member appears, by display name, on the public leaderboards (#49). Off until they turn it on.' }),
 }, "The signed-in member's own preferences.");
 
+export const MemberPreferencesResult = object({
+  preferences: MemberPreferences,
+  notices: Type.Array(Type.Ref('FieldError'), { description: 'Non-blocking warnings (API-2); always empty for preferences.' }),
+}, 'API-2: the preferences after the change (#63).');
+
 // --- Setup and the Admin session (AUTH-3..AUTH-6) --------------------------
 
 const Password = Type.String({ maxLength: 1024, description: '12 to 1024 characters.' });
@@ -507,6 +512,11 @@ export const QuestionReport = object({
   createdAt: Type.String({ format: 'date-time' }),
   updatedAt: Type.String({ format: 'date-time' }),
 }, "A member's report of a problem with a question (#46).");
+
+export const ReportCreated = object({
+  report: QuestionReport,
+  notices: Type.Array(Type.Ref('FieldError'), { description: 'Non-blocking warnings (API-2); always empty for reports.' }),
+}, 'API-2: the new report (#63).');
 
 export const ReportCreateBody = object({
   reason: Type.String({ maxLength: 32, description: '`wrong_answer`, `unclear`, `typo`, `outdated` or `other`.' }),

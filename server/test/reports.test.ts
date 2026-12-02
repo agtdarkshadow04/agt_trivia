@@ -49,7 +49,8 @@ describe('question reports', () => {
     for (const key of ['player', 'editor', 'moderator'] as const) {
       const response = await report(key, question.id, 'typo', key === 'player' ? '  "Jupitre" is misspelt.  ' : '');
       assert.equal(response.statusCode, 201, response.body);
-      const created = response.json() as QuestionReport;
+      const { report: created, notices } = response.json() as { report: QuestionReport; notices: unknown[] };
+      assert.deepEqual(notices, [], 'API-2: { report, notices } (#63)');
       assert.equal(created.questionId, question.id);
       assert.equal(created.questionPrompt, question.prompt);
       assert.equal(created.categoryName, 'Space');
@@ -85,7 +86,7 @@ describe('question reports', () => {
 
   it('keeps one open report per member and question, and allows a new one once it is closed', async () => {
     const question = await seed();
-    const first = (await report('player', question.id)).json() as QuestionReport;
+    const first = (await report('player', question.id)).json().report as QuestionReport;
     const again = await report('player', question.id, 'unclear');
     assert.equal(again.statusCode, 409);
     assert.equal(again.json().error, 'report_exists');
@@ -96,7 +97,7 @@ describe('question reports', () => {
 
   it('lets only Moderators list, resolve and dismiss reports, oldest first, at a version', async () => {
     const question = await seed();
-    const created = (await report('other', question.id, 'outdated', 'The base was renamed.')).json() as QuestionReport;
+    const created = (await report('other', question.id, 'outdated', 'The base was renamed.')).json().report as QuestionReport;
     for (const key of ['player', 'editor'] as const) {
       assert.equal((await as(key, 'GET', '/api/member/reports')).statusCode, 403, key);
       assert.equal((await close(key, created.id, 'resolve', created.version)).statusCode, 403, key);
@@ -136,14 +137,14 @@ describe('question reports', () => {
   it('goes with its question, and keeps a deleted member\'s report without their name', async () => {
     const question = await seed();
     const gone = await createMember(context, 'r.gone', 'Player');
-    const created = (await as('player', 'POST', `/api/member/questions/${question.id}/reports`, { reason: 'typo', note: '' })).json() as QuestionReport;
+    const created = (await as('player', 'POST', `/api/member/questions/${question.id}/reports`, { reason: 'typo', note: '' })).json().report as QuestionReport;
     const byGone = await app.inject({
       method: 'POST', url: `/api/member/questions/${question.id}/reports`, headers: { cookie: await memberCookie(context, 'r.gone'), ...csrf }, payload: { reason: 'unclear', note: '' },
     });
     assert.equal(byGone.statusCode, 201);
     await withDataWrite(context.operations, () => new AdminMemberService(context).delete(gone.id));
     const list = (await as('moderator', 'GET', '/api/member/reports?limit=200')).json().items as QuestionReport[];
-    const orphan = list.find((item) => item.id === byGone.json().id)!;
+    const orphan = list.find((item) => item.id === byGone.json().report.id)!;
     assert.equal(orphan.reportedBy, null);
     assert.equal(orphan.reportedByName, null);
     await withDataWrite(context.operations, () => deleteQuestion(context.db, question.id, question.version));
@@ -153,7 +154,7 @@ describe('question reports', () => {
 
   it('audits reports by question and reason, never the notes (LOG-14)', async () => {
     const question = await seed();
-    const created = (await report('other', question.id, 'other', 'Secret detail 12345')).json() as QuestionReport;
+    const created = (await report('other', question.id, 'other', 'Secret detail 12345')).json().report as QuestionReport;
     await close('moderator', created.id, 'dismiss', created.version, 'Private reply 67890');
     const entries = context.logs.listAudit({}, null, 500).filter((entry) => entry.targetId === created.id);
     assert.deepEqual(entries.map((entry) => entry.action).sort(), ['dismissReport', 'reportQuestion']);

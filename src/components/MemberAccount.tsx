@@ -143,7 +143,7 @@ function LeaderboardOptIn() {
     setMessage('');
     setProblem('');
     try {
-      const saved = await setMemberPreferences(next);
+      const { preferences: saved } = await setMemberPreferences(next);
       setOptIn(saved.leaderboardOptIn);
       setMessage(saved.leaderboardOptIn ? t.account.optInOn : t.account.optInOff);
     } catch (cause) {

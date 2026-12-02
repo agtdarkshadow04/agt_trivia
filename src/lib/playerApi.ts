@@ -133,7 +133,7 @@ export const clearResults = () => apiRequest<void>('/api/member/results', { meth
 // --- Question reports (#46) ----------------------------------------------------------
 
 export const reportQuestion = (questionId: string, reason: string, note: string) => (
-  apiRequest<QuestionReport>(`/api/member/questions/${encodeURIComponent(questionId)}/reports`, { method: 'POST', body: { reason, note } })
+  apiRequest<{ report: QuestionReport; notices: FieldError[] }>(`/api/member/questions/${encodeURIComponent(questionId)}/reports`, { method: 'POST', body: { reason, note } })
 );
 
 /** Moderators: the open reports, oldest first. */
@@ -162,7 +162,7 @@ export const getLeaderboard = (categoryId: string) => apiRequest<PublicLeaderboa
 export const getMemberPreferences = () => apiRequest<{ leaderboardOptIn: boolean }>('/api/member/preferences');
 
 export const setMemberPreferences = (leaderboardOptIn: boolean) => (
-  apiRequest<{ leaderboardOptIn: boolean }>('/api/member/preferences', { method: 'PUT', body: { leaderboardOptIn } })
+  apiRequest<{ preferences: { leaderboardOptIn: boolean }; notices: FieldError[] }>('/api/member/preferences', { method: 'PUT', body: { leaderboardOptIn } })
 );
 
 // --- Ranked mode (#66) ---

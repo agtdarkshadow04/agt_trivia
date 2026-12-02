@@ -4,6 +4,14 @@ All notable changes to AGT Galactic Trivia are documented in this file. The form
 [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/), and the project uses
 [Semantic Versioning](https://semver.org/) as the AGT Web Application Specification requires (§21).
 
+## [3.0.0] - Unreleased
+
+### Changed
+
+- **Breaking:** `POST /api/member/questions/{id}/reports` answers `201 { report, notices }` and
+  `PUT /api/member/preferences` answers `200 { preferences, notices }`, like every other create and replace route
+  (API-2). Before, they answered the bare report and the bare preferences, deprecated since 2.2.0 (#63).
+
 ## [2.2.1] - 2026-12-01
 
 ### Fixed
