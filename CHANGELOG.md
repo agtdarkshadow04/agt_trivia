@@ -4,7 +4,15 @@ All notable changes to AGT Galactic Trivia are documented in this file. The form
 [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/), and the project uses
 [Semantic Versioning](https://semver.org/) as the AGT Web Application Specification requires (§21).
 
-## [2.3.0] - Unreleased
+## [3.0.0] - Unreleased
+
+### Upgrade notes
+
+- **AGT sign-in role map:** `iam.roleMap` matches AGT IAM's tiers exactly (`READ`, `WRITE`, `SUBADMIN1`, `SUBADMIN2`,
+  `ADMIN`). Before upgrading, check your `config.yaml`: a map of role names like `{ Editor: Editor }` matches nothing,
+  so every AGT member would get `iam.defaultRole`. See `config.example.yaml`.
+- **`iam.appId`:** a wrong application ID now makes AGT sign-in answer `503 iam_unavailable` and logs a server-log
+  error. Check the server log after upgrading if AGT sign-in is on.
 
 ### Added
 
@@ -32,7 +40,7 @@ All notable changes to AGT Galactic Trivia are documented in this file. The form
 
 ### Deprecated
 
-- `agtSignIn` in `GET /api/settings/public`: read `iam.signIn` instead. It is removed in 3.0.0 (VER-10).
+- `agtSignIn` in `GET /api/settings/public`: read `iam.signIn` instead. It is removed in 4.0.0 (VER-10).
 
 ### Security
 

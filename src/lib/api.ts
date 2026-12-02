@@ -108,7 +108,7 @@ export interface PublicSettings {
   quizLongLength: number;
   /** AGT sign-in (spec IAM-1): `signIn` is true while members can sign in with their AGT account. */
   iam: { signIn: boolean };
-  /** Deprecated since 2.3.0: the same as `iam.signIn`; removed in 3.0.0 (VER-10). */
+  /** Deprecated since 3.0.0: the same as `iam.signIn`; removed in 4.0.0 (VER-10). */
   agtSignIn: boolean;
   /** `leaderboards.enabled` (#49). */
   leaderboards: boolean;
