@@ -58,8 +58,8 @@ Editors write questions and submit them for review; Moderators approve or reject
 
 ## Member preferences (#49)
 
-Members choose with `PUT /api/member/preferences` (`{ leaderboardOptIn }`, off by default) whether they appear, by
-display name only, on the ranked board (see Ranked mode); turning it off takes them off it at once. The per-category
+Members choose with `PUT /api/member/preferences` (`{ leaderboardOptIn }`, off by default; **Show me publicly** in the
+account menu, #97) whether they appear, by display name only, on the ranked board (see Ranked mode); turning it off takes them off it at once. The per-category
 leaderboards (`GET /api/categories/{id}/leaderboard`, the `leaderboards.*` settings, the `leaderboards` public setting
 and `403 leaderboards_closed`), deprecated since 2.2.0, were removed in 3.0.0 (#96).
 
@@ -81,7 +81,7 @@ left out of its score.
 A correct answer scores 100 points plus a speed bonus of up to 50, falling to 0 at the deadline; each correct answer
 in a row after the first adds 10, up to 50. A member's **rating** is the mean score of their latest
 `ranked.ratingRuns` ended runs, forfeited ones included. `GET /api/ranked/leaderboard` ranks the active members who
-turned on **Show me on leaderboards** by rating, then accuracy, then who reached it first; members with fewer than 3
+turned on **Show me publicly** (`leaderboardOptIn`) by rating, then accuracy, then who reached it first; members with fewer than 3
 ended runs are listed as `provisional`. Display names only (API-3).
 
 ## Question reports (#46)

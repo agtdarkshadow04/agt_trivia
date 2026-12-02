@@ -309,7 +309,7 @@ const en = {
     site: "Site",
     quiz: "Quizzes",
     ranked: "Ranked mode",
-    rankedHelp: "Timed runs scored on the server, with one public board of the members who chose to appear on leaderboards. Members never see which answers were right.",
+    rankedHelp: "Timed runs scored on the server, with one public board of the members who chose to appear publicly. Members never see which answers were right.",
     rankedEnabled: "Members can play ranked runs",
     rankedQuestionsPerRun: "Questions per run",
     rankedSecondsPerQuestion: "Seconds per question",

@@ -209,10 +209,10 @@ const en = {
     passwordHelp: "At least 12 characters.",
     done: "The password was changed. Your other sessions have been signed out.",
     agtPassword: "You sign in with your AGT account, so you change its password with AGT, not here.",
-    optIn: "Show me on leaderboards",
-    optInHelp: "Your display name and results appear on the public leaderboards and the ranked board. You can turn this off at any time.",
-    optInOn: "You now appear on the leaderboards.",
-    optInOff: "You no longer appear on the leaderboards.",
+    optIn: "Show me publicly",
+    optInHelp: "Your display name appears on the public ranked board, with your rating, runs and accuracy. Your practice scores stay private. You can turn this off at any time.",
+    optInOn: "You now appear publicly on the ranked board.",
+    optInOff: "You no longer appear publicly.",
   },
   fieldErrors: {
     required: "{{field}} is required.",
@@ -401,7 +401,7 @@ const en = {
   },
   leaderboard: {
     traveller: "Traveller",
-    joinHint: "To appear here, turn on “Show me on leaderboards” in your account.",
+    joinHint: "To appear here, turn on “Show me publicly” in your account.",
   },
   scores: {
     saving: "Saving to your history…",
@@ -680,10 +680,10 @@ const fr: Translations = {
     passwordHelp: "Au moins 12 caractères.",
     done: "Le mot de passe a été modifié. Vos autres sessions ont été déconnectées.",
     agtPassword: "Vous vous connectez avec votre compte AGT : son mot de passe se change auprès de l'AGT, pas ici.",
-    optIn: "M'afficher dans les classements",
-    optInHelp: "Votre nom affiché et vos résultats apparaissent dans les classements publics et le classement classé. Vous pouvez désactiver cette option à tout moment.",
-    optInOn: "Vous apparaissez désormais dans les classements.",
-    optInOff: "Vous n'apparaissez plus dans les classements.",
+    optIn: "M'afficher publiquement",
+    optInHelp: "Votre nom affiché apparaît dans le classement classé public, avec votre classement, vos parties et votre précision. Vos scores d'entraînement restent privés. Vous pouvez désactiver cette option à tout moment.",
+    optInOn: "Vous apparaissez désormais publiquement dans le classement classé.",
+    optInOff: "Vous n'apparaissez plus publiquement.",
   },
   fieldErrors: {
     required: "{{field}} est obligatoire.",
@@ -872,7 +872,7 @@ const fr: Translations = {
   },
   leaderboard: {
     traveller: "Voyageur",
-    joinHint: "Pour apparaître ici, activez « M'afficher dans les classements » dans votre compte.",
+    joinHint: "Pour apparaître ici, activez « M'afficher publiquement » dans votre compte.",
   },
   scores: {
     saving: "Enregistrement dans votre historique…",
@@ -1149,10 +1149,10 @@ const de: Translations = {
     passwordHelp: "Mindestens 12 Zeichen.",
     done: "Das Passwort wurde geändert. Ihre anderen Sitzungen wurden abgemeldet.",
     agtPassword: "Sie melden sich mit Ihrem AGT-Konto an; sein Passwort ändern Sie bei der AGT, nicht hier.",
-    optIn: "Mich in Bestenlisten zeigen",
-    optInHelp: "Ihr Anzeigename und Ihre Ergebnisse erscheinen in den öffentlichen Bestenlisten und der Rangliste. Sie können das jederzeit ausschalten.",
-    optInOn: "Sie erscheinen jetzt in den Bestenlisten.",
-    optInOff: "Sie erscheinen nicht mehr in den Bestenlisten.",
+    optIn: "Mich öffentlich zeigen",
+    optInHelp: "Ihr Anzeigename erscheint in der öffentlichen Rangliste, mit Ihrer Wertung, Ihren Runden und Ihrer Trefferquote. Ihre Übungsergebnisse bleiben privat. Sie können das jederzeit ausschalten.",
+    optInOn: "Sie erscheinen jetzt öffentlich in der Rangliste.",
+    optInOff: "Sie erscheinen nicht mehr öffentlich.",
   },
   fieldErrors: {
     required: "{{field}} ist erforderlich.",
@@ -1341,7 +1341,7 @@ const de: Translations = {
   },
   leaderboard: {
     traveller: "Reisender",
-    joinHint: "Um hier zu erscheinen, schalten Sie „Mich in Bestenlisten zeigen“ in Ihrem Konto ein.",
+    joinHint: "Um hier zu erscheinen, schalten Sie „Mich öffentlich zeigen“ in Ihrem Konto ein.",
   },
   scores: {
     saving: "Wird in Ihrem Verlauf gespeichert…",
@@ -1618,10 +1618,10 @@ const es: Translations = {
     passwordHelp: "Al menos 12 caracteres.",
     done: "Se cambió la contraseña. Se cerraron tus otras sesiones.",
     agtPassword: "Inicias sesión con tu cuenta AGT, así que su contraseña se cambia en la AGT, no aquí.",
-    optIn: "Mostrarme en las clasificaciones",
-    optInHelp: "Tu nombre visible y tus resultados aparecen en las clasificaciones públicas y en la clasificación general. Puedes desactivarlo en cualquier momento.",
-    optInOn: "Ahora apareces en las clasificaciones.",
-    optInOff: "Ya no apareces en las clasificaciones.",
+    optIn: "Mostrarme públicamente",
+    optInHelp: "Tu nombre visible aparece en la clasificación general pública, con tu clasificación, tus partidas y tu precisión. Tus puntuaciones de práctica siguen siendo privadas. Puedes desactivarlo en cualquier momento.",
+    optInOn: "Ahora apareces públicamente en la clasificación general.",
+    optInOff: "Ya no apareces públicamente.",
   },
   fieldErrors: {
     required: "{{field}} es obligatorio.",
@@ -1810,7 +1810,7 @@ const es: Translations = {
   },
   leaderboard: {
     traveller: "Viajero",
-    joinHint: "Para aparecer aquí, activa «Mostrarme en las clasificaciones» en tu cuenta.",
+    joinHint: "Para aparecer aquí, activa «Mostrarme públicamente» en tu cuenta.",
   },
   scores: {
     saving: "Guardando en tu historial…",
@@ -2087,10 +2087,10 @@ const pt: Translations = {
     passwordHelp: "Pelo menos 12 caracteres.",
     done: "A senha foi alterada. Suas outras sessões foram encerradas.",
     agtPassword: "Você entra com sua conta AGT, então a senha dela é alterada na AGT, não aqui.",
-    optIn: "Mostrar-me nos rankings",
-    optInHelp: "Seu nome de exibição e seus resultados aparecem nos rankings públicos e no ranking geral. Você pode desativar isso a qualquer momento.",
-    optInOn: "Agora você aparece nos rankings.",
-    optInOff: "Você não aparece mais nos rankings.",
+    optIn: "Mostrar-me publicamente",
+    optInHelp: "Seu nome de exibição aparece no ranking geral público, com sua classificação, suas partidas e sua precisão. Suas pontuações de prática continuam privadas. Você pode desativar isso a qualquer momento.",
+    optInOn: "Agora você aparece publicamente no ranking geral.",
+    optInOff: "Você não aparece mais publicamente.",
   },
   fieldErrors: {
     required: "{{field}} é obrigatório.",
@@ -2279,7 +2279,7 @@ const pt: Translations = {
   },
   leaderboard: {
     traveller: "Viajante",
-    joinHint: "Para aparecer aqui, ative “Mostrar-me nos rankings” na sua conta.",
+    joinHint: "Para aparecer aqui, ative “Mostrar-me publicamente” na sua conta.",
   },
   scores: {
     saving: "Salvando no seu histórico…",
@@ -2556,10 +2556,10 @@ const it: Translations = {
     passwordHelp: "Almeno 12 caratteri.",
     done: "La password è stata cambiata. Le tue altre sessioni sono state chiuse.",
     agtPassword: "Accedi con il tuo account AGT: la sua password si cambia presso l'AGT, non qui.",
-    optIn: "Mostrami nelle classifiche",
-    optInHelp: "Il tuo nome visualizzato e i tuoi risultati compaiono nelle classifiche pubbliche e nella classifica generale. Puoi disattivarlo in qualsiasi momento.",
-    optInOn: "Ora compari nelle classifiche.",
-    optInOff: "Non compari più nelle classifiche.",
+    optIn: "Mostrami pubblicamente",
+    optInHelp: "Il tuo nome visualizzato compare nella classifica generale pubblica, con la tua valutazione, le tue partite e la tua precisione. I tuoi punteggi di allenamento restano privati. Puoi disattivarlo in qualsiasi momento.",
+    optInOn: "Ora compari pubblicamente nella classifica generale.",
+    optInOff: "Non compari più pubblicamente.",
   },
   fieldErrors: {
     required: "{{field}} è obbligatorio.",
@@ -2748,7 +2748,7 @@ const it: Translations = {
   },
   leaderboard: {
     traveller: "Viaggiatore",
-    joinHint: "Per comparire qui, attiva «Mostrami nelle classifiche» nel tuo account.",
+    joinHint: "Per comparire qui, attiva «Mostrami pubblicamente» nel tuo account.",
   },
   scores: {
     saving: "Salvataggio nella tua cronologia…",
@@ -3025,10 +3025,10 @@ const th: Translations = {
     passwordHelp: "อย่างน้อย 12 อักขระ",
     done: "เปลี่ยนรหัสผ่านแล้ว เซสชันอื่นของคุณถูกออกจากระบบแล้ว",
     agtPassword: "คุณลงชื่อเข้าใช้ด้วยบัญชี AGT จึงต้องเปลี่ยนรหัสผ่านที่ AGT ไม่ใช่ที่นี่",
-    optIn: "แสดงฉันในตารางอันดับ",
-    optInHelp: "ชื่อที่แสดงและผลการเล่นของคุณจะปรากฏในตารางอันดับสาธารณะและกระดานจัดอันดับ คุณปิดได้ทุกเมื่อ",
-    optInOn: "ตอนนี้คุณปรากฏในตารางอันดับแล้ว",
-    optInOff: "คุณไม่ปรากฏในตารางอันดับอีกต่อไป",
+    optIn: "แสดงฉันแบบสาธารณะ",
+    optInHelp: "ชื่อที่แสดงของคุณจะปรากฏบนกระดานจัดอันดับสาธารณะ พร้อมคะแนนจัดอันดับ จำนวนรอบ และความแม่นยำ คะแนนจากการฝึกเล่นยังคงเป็นส่วนตัว คุณปิดได้ทุกเมื่อ",
+    optInOn: "ตอนนี้คุณปรากฏบนกระดานจัดอันดับแบบสาธารณะแล้ว",
+    optInOff: "คุณไม่ปรากฏแบบสาธารณะอีกต่อไป",
   },
   fieldErrors: {
     required: "ต้องกรอก{{field}}",
@@ -3217,7 +3217,7 @@ const th: Translations = {
   },
   leaderboard: {
     traveller: "นักเดินทาง",
-    joinHint: "หากต้องการแสดงที่นี่ ให้เปิด “แสดงฉันในตารางอันดับ” ในบัญชีของคุณ",
+    joinHint: "หากต้องการแสดงที่นี่ ให้เปิด “แสดงฉันแบบสาธารณะ” ในบัญชีของคุณ",
   },
   scores: {
     saving: "กำลังบันทึกลงในประวัติของคุณ…",
@@ -3494,10 +3494,10 @@ const zh: Translations = {
     passwordHelp: "至少 12 个字符。",
     done: "密码已更改。你的其他会话已退出登录。",
     agtPassword: "你使用 AGT 账户登录，因此请在 AGT 更改其密码，而不是在这里。",
-    optIn: "在排行榜上显示我",
-    optInHelp: "你的显示名称和成绩会出现在公开排行榜和排位榜上。你可以随时关闭。",
-    optInOn: "你现在会出现在排行榜上。",
-    optInOff: "你不再出现在排行榜上。",
+    optIn: "公开显示我",
+    optInHelp: "你的显示名称会出现在公开的排位榜上，同时显示你的排位分、轮数和正确率。你的练习成绩仍然保密。你可以随时关闭。",
+    optInOn: "你现在会公开出现在排位榜上。",
+    optInOff: "你不再公开显示。",
   },
   fieldErrors: {
     required: "{{field}}为必填项。",
@@ -3686,7 +3686,7 @@ const zh: Translations = {
   },
   leaderboard: {
     traveller: "旅行者",
-    joinHint: "要在此显示，请在你的账户中开启“在排行榜上显示我”。",
+    joinHint: "要在此显示，请在你的账户中开启“公开显示我”。",
   },
   scores: {
     saving: "正在保存到你的历史记录…",
@@ -3963,10 +3963,10 @@ const hi: Translations = {
     passwordHelp: "कम से कम 12 वर्ण।",
     done: "पासवर्ड बदल दिया गया। आपके अन्य सत्र साइन आउट कर दिए गए हैं।",
     agtPassword: "आप अपने AGT खाते से साइन इन करते हैं, इसलिए उसका पासवर्ड AGT में बदलें, यहाँ नहीं।",
-    optIn: "मुझे लीडरबोर्ड पर दिखाएँ",
-    optInHelp: "आपका प्रदर्शित नाम और परिणाम सार्वजनिक लीडरबोर्ड और रैंक्ड बोर्ड पर दिखते हैं। आप इसे कभी भी बंद कर सकते हैं।",
-    optInOn: "अब आप लीडरबोर्ड पर दिखते हैं।",
-    optInOff: "अब आप लीडरबोर्ड पर नहीं दिखते।",
+    optIn: "मुझे सार्वजनिक रूप से दिखाएँ",
+    optInHelp: "आपका प्रदर्शित नाम सार्वजनिक रैंक्ड बोर्ड पर आपकी रेटिंग, राउंड और सटीकता के साथ दिखता है। आपके अभ्यास स्कोर निजी रहते हैं। आप इसे कभी भी बंद कर सकते हैं।",
+    optInOn: "अब आप रैंक्ड बोर्ड पर सार्वजनिक रूप से दिखते हैं।",
+    optInOff: "अब आप सार्वजनिक रूप से नहीं दिखते।",
   },
   fieldErrors: {
     required: "{{field}} ज़रूरी है।",
@@ -4155,7 +4155,7 @@ const hi: Translations = {
   },
   leaderboard: {
     traveller: "यात्री",
-    joinHint: "यहाँ दिखने के लिए, अपने खाते में “मुझे लीडरबोर्ड पर दिखाएँ” चालू करें।",
+    joinHint: "यहाँ दिखने के लिए, अपने खाते में “मुझे सार्वजनिक रूप से दिखाएँ” चालू करें।",
   },
   scores: {
     saving: "आपके इतिहास में सहेजा जा रहा है…",
@@ -4432,10 +4432,10 @@ const ja: Translations = {
     passwordHelp: "12 文字以上。",
     done: "パスワードを変更しました。ほかのセッションはサインアウトされました。",
     agtPassword: "AGT アカウントでサインインしているため、パスワードはここではなく AGT で変更してください。",
-    optIn: "ランキングに自分を表示する",
-    optInHelp: "表示名と成績が公開ランキングとランクボードに表示されます。いつでもオフにできます。",
-    optInOn: "ランキングに表示されるようになりました。",
-    optInOff: "ランキングに表示されなくなりました。",
+    optIn: "自分を公開する",
+    optInHelp: "表示名が公開ランクボードに、レーティング、ラウンド数、正答率とともに表示されます。練習の成績は非公開のままです。いつでもオフにできます。",
+    optInOn: "ランクボードに公開表示されるようになりました。",
+    optInOff: "公開表示されなくなりました。",
   },
   fieldErrors: {
     required: "{{field}}は必須です。",
@@ -4624,7 +4624,7 @@ const ja: Translations = {
   },
   leaderboard: {
     traveller: "トラベラー",
-    joinHint: "ここに表示されるには、アカウントで「ランキングに自分を表示する」をオンにしてください。",
+    joinHint: "ここに表示されるには、アカウントで「自分を公開する」をオンにしてください。",
   },
   scores: {
     saving: "履歴に保存しています…",

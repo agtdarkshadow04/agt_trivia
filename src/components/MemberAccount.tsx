@@ -119,7 +119,7 @@ function ChangePassword({ onChanged }: { onChanged(member: MemberSession): void 
 }
 
 /**
- * "Show me on leaderboards" (#49): the member's own choice, off until they
+ * "Show me publicly" (#49, #97): the member's own choice, off until they
  * turn it on, for the public ranked board (#66, #92);
  * saved at once, with the outcome in a live region.
  */

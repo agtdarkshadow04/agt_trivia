@@ -187,7 +187,7 @@ export interface BoardRow {
   ratedAt: string;
 }
 
-/** The rating of every active member who chose to appear on leaderboards and has ended at least one run. */
+/** The rating of every active member who chose to appear publicly (`leaderboard_opt_in`) and has ended at least one run. */
 export function boardRows(db: Database, ratingRuns: number): BoardRow[] {
   return db.connection.prepare(`WITH ended AS (
       SELECT member_id, score, correct_count, counted_count, finished_at,

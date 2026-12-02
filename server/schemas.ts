@@ -132,7 +132,7 @@ export const PublicQuiz = object({
 // --- Member preferences (#49) ------------------------------------------------
 
 export const MemberPreferences = object({
-  leaderboardOptIn: Type.Boolean({ description: 'Whether the member appears, by display name, on the public ranked board (#49, #66). Off until they turn it on.' }),
+  leaderboardOptIn: Type.Boolean({ description: '"Show me publicly" (#97): whether the member appears, by display name, on the public ranked board (#49, #66). Off until they turn it on. The field keeps its 2.x name.' }),
 }, "The signed-in member's own preferences.");
 
 export const MemberPreferencesResult = object({
@@ -715,7 +715,7 @@ export const MyRanked = object({
   runs: Type.Integer({ minimum: 0, description: 'Every ended run.' }),
   provisional: Type.Boolean({ description: 'Fewer than 3 ended runs: listed below the ranked members.' }),
   accuracy: Type.Union([Type.Integer({ minimum: 0, maximum: 100 }), Type.Null()], { description: 'Correct answers in the rated runs, in percent.' }),
-  rank: Type.Union([Type.Integer({ minimum: 1 }), Type.Null()], { description: 'On the ranked board; null when provisional or not shown on leaderboards.' }),
+  rank: Type.Union([Type.Integer({ minimum: 1 }), Type.Null()], { description: 'On the ranked board; null when provisional or not shown publicly.' }),
   activeRunId: Type.Union([Type.String({ format: 'uuid' }), Type.Null()]),
   history: Type.Array(object({
     id: Type.String({ format: 'uuid' }),

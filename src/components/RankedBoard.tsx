@@ -15,7 +15,7 @@ type BoardState =
 
 /**
  * `?page=board` (#66): the one ranked board, public while Ranked mode is on.
- * Members who chose to appear on leaderboards, by display name only, best
+ * Members who chose to appear publicly, by display name only, best
  * rating first; members with few runs below, as provisional.
  */
 export function RankedBoard({ signedIn, onPlay }: { signedIn: boolean; onPlay(): void }) {

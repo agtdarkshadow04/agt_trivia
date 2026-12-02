@@ -372,7 +372,7 @@ results stay in the history under its old name.
 ### Ranked mode
 
 Ranked mode is off by default (`ranked.enabled`). While it is on, signed-in members play **ranked runs**, and one
-public **ranked board** lists the members who turned on **Show me on leaderboards** in their account, which offers it
+public **ranked board** lists the members who turned on **Show me publicly** in their account, which offers it
 while Ranked mode is on. **Their display name becomes public**, which the account menu says; turning it off takes
 them off the board at once, and inactive members never appear. To take an unwanted name off the board, the Admin
 renames or deactivates the member. Practice, the quizzes described above, stays as it is and
@@ -595,7 +595,7 @@ The server keeps two logs in their own SQLite file, `storage.logDatabaseFile` (`
   - writing, submitting, approving, rejecting, unpublishing and deleting questions;
   - creating, changing and deleting categories, and moving their questions;
   - reporting a question, and resolving or dismissing a report;
-  - saving and clearing score results, and turning **Show me on leaderboards** on or off;
+  - saving and clearing score results, and turning **Show me publicly** on or off;
   - the sheet import, backups downloaded and restores.
 
   Entries name what changed by its ID, its status and the names of the changed fields. Settings changes record the

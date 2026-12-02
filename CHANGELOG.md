@@ -8,6 +8,9 @@ All notable changes to AGT Galactic Trivia are documented in this file. The form
 
 ### Changed
 
+- **Show me on leaderboards** in the account menu is now **Show me publicly**, in every language, and its help says what
+  becomes public: the display name on the ranked board, with the rating, runs and accuracy, while practice scores stay
+  private. The API field keeps its name, `leaderboardOptIn` (#97).
 - **Breaking:** `POST /api/member/questions/{id}/reports` answers `201 { report, notices }` and
   `PUT /api/member/preferences` answers `200 { preferences, notices }`, like every other create and replace route
   (API-2). Before, they answered the bare report and the bare preferences, deprecated since 2.2.0 (#63).
