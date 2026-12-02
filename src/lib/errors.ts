@@ -28,6 +28,7 @@ export const FIELD_CODES = [
   'duplicate',
   'mismatch',
   'same_as_setup_password',
+  'email_not_allowed',
   'too_few',
   'correct_choice_required',
   'too_many_words',

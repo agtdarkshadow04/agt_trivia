@@ -217,7 +217,7 @@ Settings come from three places:
 | `iam.appId` | — | The App ID AGT IAM registered for this installation |
 | `iam.timeoutSeconds` | `10` | How long an AGT sign-in waits for AGT IAM (1–30) |
 | `iam.defaultRole` | `Player` | The role of an authorized traveller whose AGT tier `iam.roleMap` does not name |
-| `iam.roleMap` | `{}` | AGT IAM tier → role (`Player`, `Editor` or `Moderator`); the README example maps `Editor` and `Moderator` |
+| `iam.roleMap` | `{}` | AGT IAM tier → role (`Player`, `Editor` or `Moderator`), matched exactly as AGT IAM sends it; the README example maps `WRITE`, `SUBADMIN1`, `SUBADMIN2` and `ADMIN` |
 
 ### Dashboard-editable keys
 
@@ -526,15 +526,16 @@ outbound request at all.
 
 To turn it on:
 
-1. Ask an AGT IAM administrator to register an App ID for your installation, with the `auth:verify` capability and
-   the tiers you want to map (for example `Editor` and `Moderator`). They give you the App ID and an API key.
+1. Ask an AGT IAM administrator to register an App ID for your installation, with the `auth:verify` capability but
+   **without** `census:update`, and to assign travellers their tiers (`READ`, `WRITE`, `SUBADMIN1`, `SUBADMIN2` or
+   `ADMIN`; `NOACCESS` refuses). They give you the App ID and an API key.
 2. In `config.yaml`:
 
    ```yaml
    iam:
      baseUrl: https://iam.example.org   # the AGT IAM address: https://, or http:// only to localhost
      appId: agt-trivia                  # the App ID AGT IAM registered
-     roleMap: { Editor: Editor, Moderator: Moderator }
+     roleMap: { WRITE: Editor, SUBADMIN1: Moderator, SUBADMIN2: Moderator, ADMIN: Moderator }
    ```
 
 3. In `.env`: `AGT_TRIVIA_IAM_API_KEY=<the API key>`. Restart the server.
@@ -548,9 +549,12 @@ The sign-in page then offers **Local account** and **AGT account**. With an AGT 
   `iam.timeoutSeconds`, reading at most 64 KiB, never retrying. The AGT password, AGT IAM's token and the API key
   are never stored, logged or shown.
 - The first sign-in creates the member, named after the traveller, without a username or password here.
-- Every sign-in sets the role again from the traveller's AGT IAM tier through `iam.roleMap`. A tier the map does not
-  name gets `iam.defaultRole`, **Player**. The tiers `NOACCESS` and `NONE`, and travellers AGT IAM does not
-  authorize, are refused, and nothing is created. A changed role signs the member's other sessions out.
+- Every sign-in sets the role again from the traveller's AGT IAM tier through `iam.roleMap`, matched exactly as AGT
+  IAM sends it. A tier the map does not name (`READ` in the example) gets `iam.defaultRole`, **Player**. The tier
+  `NOACCESS`, an empty tier and travellers AGT IAM does not authorize are refused, and nothing is created. An `ADMIN`
+  tier never makes anyone the dashboard's Admin. A changed role signs the member's other sessions out.
+- AGT IAM accepts only the Traveller Name: an email address is refused with "Enter your Traveller Name, not an email
+  address." The session ends after `session.ttlHours`, or sooner if AGT IAM's token expires sooner.
 - The Admin sees AGT members in the **Members** tab, with their traveller ID and tier, and can only activate,
   deactivate or delete them: AGT IAM sets their name and role. A deactivated AGT member cannot sign in.
 - Turning AGT sign-in off signs every AGT member out at once; their accounts and questions stay.
@@ -677,7 +681,7 @@ The browser tests need Chromium: run `npx playwright install --with-deps chromiu
 | `public/` | The AGT logo, fonts and font licences |
 | `tests/e2e/` | Browser tests |
 | `docs/API.md` | API guide; the full description is `GET /api/openapi.json` |
-| `docs/agt-webapp-spec.md` | The AGT Web Application Specification v6.0.3 the app follows |
+| `docs/agt-webapp-spec.md` | The AGT Web Application Specification v7.0.0 the app follows |
 
 Contributor and AI-agent guidance is in [`AGENTS.md`](AGENTS.md); the rules the app follows are in the
 [AGT Web Application Specification](docs/agt-webapp-spec.md).
@@ -726,8 +730,8 @@ Contributor and AI-agent guidance is in [`AGENTS.md`](AGENTS.md); the rules the 
 ## Credits
 
 The AGT logo and the fonts come unmodified from the
-[AGT Web Application Specification](https://github.com/agtdarkshadow04/agt_webapp_specification/blob/v6.0.3/assets/README.md)
-(v6.0.3). The logo is © Alliance of Galactic Travellers, all rights reserved, and is used only in AGT apps.
+[AGT Web Application Specification](https://github.com/agtdarkshadow04/agt_webapp_specification/blob/v7.0.0/assets/README.md)
+(v7.0.0). The logo is © Alliance of Galactic Travellers, all rights reserved, and is used only in AGT apps.
 
 - **NMS Futura** (`public/NMSFuturaProBook_Kerned.ttf`), the interface font: by No Man's Sky Community Developers &
   Designers (NMSCD), designer Blend3rman (licence notice © 2020 Hector Javier Gonzalez Rivera), based on the typeface

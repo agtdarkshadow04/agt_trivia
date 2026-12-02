@@ -4,6 +4,41 @@ All notable changes to AGT Galactic Trivia are documented in this file. The form
 [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/), and the project uses
 [Semantic Versioning](https://semver.org/) as the AGT Web Application Specification requires (§21).
 
+## [2.3.0] - Unreleased
+
+### Added
+
+- `GET /api/settings/public` returns `iam: { signIn }`, the AGT sign-in flag of AGT Web Application Specification
+  7.0.0 (IAM-1).
+- An email address entered as the Traveller Name gets its own message, "Enter your Traveller Name, not an email
+  address." (`400 validation_failed` with the field code `email_not_allowed`, spec IAM-5), in every language.
+
+### Changed
+
+- **Spec:** the app follows AGT Web Application Specification **7.0.0** (tag `v7.0.0`). The spec now standardizes
+  member accounts (§9.4) and AGT sign-in (§9.5), so they are no longer deviations.
+- **AGT sign-in reads AGT IAM's answers by the 7.0.0 rules:**
+  - a sign-in needs `verified` as well as `authenticated`;
+  - `expiresIn` in the form `"86400s (24h)"` now limits the session to 24 hours (it was ignored before);
+  - only the `error` field of an error answer is read;
+  - an answer with an empty Traveller Name is refused (`502 iam_bad_gateway`);
+  - `400 MISSING_APP_ID` means `iam.appId` is wrong, and now answers `503 iam_unavailable` with a server-log
+    error instead of `400 validation_failed`.
+- **Tiers:** `NONE` is no longer refused. AGT IAM never sends it; like any tier `iam.roleMap` does not list, it gets
+  `iam.defaultRole`. `NOACCESS` and an empty tier are still refused.
+- **Role map example:** `config.example.yaml` and the README map AGT IAM's real tiers:
+  `{ WRITE: Editor, SUBADMIN1: Moderator, SUBADMIN2: Moderator, ADMIN: Moderator }`. Check your own `iam.roleMap`:
+  tiers are matched exactly, so a map of role names like `{ Editor: Editor }` matches nothing.
+
+### Deprecated
+
+- `agtSignIn` in `GET /api/settings/public`: read `iam.signIn` instead. It is removed in 3.0.0 (VER-10).
+
+### Security
+
+- An AGT IAM error answer's `message` and `travellerFound` are never read, logged or passed on; `travellerFound`
+  would confirm that an account exists.
+
 ## [2.2.1] - 2026-12-01
 
 ### Fixed

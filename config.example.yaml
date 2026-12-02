@@ -102,9 +102,11 @@
 #   timeoutSeconds: 10
 #   # The role of an authorized traveller whose AGT tier roleMap does not name.
 #   defaultRole: Player
-#   # AGT IAM tier -> role (Player, Editor or Moderator). The tiers NOACCESS and
-#   # NONE never sign in.
-#   roleMap: { Editor: Editor, Moderator: Moderator }
+#   # AGT IAM tier -> role (Player, Editor or Moderator), matched exactly as AGT
+#   # IAM sends it. The tiers AGT IAM admins assign are NOACCESS (always
+#   # refused), READ, WRITE, SUBADMIN1, SUBADMIN2 and ADMIN; an ADMIN tier never
+#   # makes anyone the dashboard's Admin.
+#   roleMap: { WRITE: Editor, SUBADMIN1: Moderator, SUBADMIN2: Moderator, ADMIN: Moderator }
 
 # backup:
 #   # Largest backup upload in bytes (1024-2147483648).

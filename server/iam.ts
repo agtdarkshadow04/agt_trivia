@@ -3,6 +3,7 @@ import { Value } from '@sinclair/typebox/value';
 import type { MemberRole } from '../src/lib/api.js';
 import type { SettingValues } from './config.js';
 import type { AppContext } from './context.js';
+import { fieldError } from '../src/lib/errors.js';
 import { HttpError, RateLimitedError } from './http.js';
 
 /**
@@ -65,6 +66,7 @@ export interface IamLog {
 /** The parts of the `200` body the app uses; IAM may send more (its security level among them, which the game does not use). */
 const VerifyResponse = Type.Object({
   authenticated: Type.Boolean(),
+  verified: Type.Optional(Type.Unknown()),
   traveller: Type.Optional(Type.Object({
     travellerName: Type.Optional(Type.String()),
     agtTravellerId: Type.String({ minLength: 1, maxLength: 200 }),
@@ -81,8 +83,8 @@ const VerifyResponse = Type.Object({
 const maxResponseBytes = 64 * 1024;
 
 const credentialCodes = new Set(['ERR_IDENTITY_NOT_FOUND', 'ERR_INVALID_CREDENTIALS']);
-/** Tiers that never sign in, whatever `iam.roleMap` says. */
-const noAccessTiers = new Set(['NOACCESS', 'NONE']);
+/** The tier that never signs in, whatever `iam.roleMap` says (spec IAM-4, IAM-7). */
+const NO_ACCESS = 'NOACCESS';
 
 export function invalidIamCredentials(): never {
   throw new HttpError(401, 'invalid_credentials', 'Invalid Traveller Name or password.');
@@ -108,24 +110,24 @@ function accessDenied() {
   return new HttpError(403, 'app_access_denied', 'Your AGT account is not authorized for AGT Galactic Trivia.');
 }
 
-/** `24h`, `90m`, `3600s`, `2d` or a number of seconds. */
+/** `metadata.expiresIn` (spec IAM-4): the leading integer and its unit, so `"86400s (24h)"` is 86400; a number is seconds. */
 export function parseExpiresIn(value: unknown): number | undefined {
   if (typeof value === 'number') return Number.isFinite(value) && value > 0 ? Math.floor(value) : undefined;
   if (typeof value !== 'string') return undefined;
-  const match = /^\s*(\d{1,9})\s*([smhd]?)\s*$/i.exec(value);
+  const match = /^\s*(\d{1,9})\s*([smhd]?)/i.exec(value);
   if (!match) return undefined;
   const seconds = Number(match[1]) * ({ '': 1, s: 1, m: 60, h: 3600, d: 86_400 } as Record<string, number>)[match[2].toLowerCase()];
   return seconds > 0 ? seconds : undefined;
 }
 
-/** The upstream error code, if it looks like one; only this ever reaches the log. */
+/**
+ * The upstream `error` code, if it looks like one (spec IAM-5); only this ever reaches the log. `message`,
+ * `travellerFound` and anything else in the body are never read.
+ */
 function upstreamCode(body: unknown): string | undefined {
   if (typeof body !== 'object' || body === null) return undefined;
-  for (const key of ['code', 'error', 'errorCode']) {
-    const value = (body as Record<string, unknown>)[key];
-    if (typeof value === 'string' && /^[A-Z][A-Z0-9_]{0,63}$/.test(value)) return value;
-  }
-  return undefined;
+  const value = (body as Record<string, unknown>).error;
+  return typeof value === 'string' && /^[A-Z][A-Z0-9_]{0,63}$/.test(value) ? value : undefined;
 }
 
 /** `Retry-After` in seconds (1–3600), or 60 when IAM gives none or a date. */
@@ -215,7 +217,20 @@ export class IamClient implements IamVerifier {
     const code = upstreamCode(body);
 
     if (response.status === 200) return this.traveller(body);
-    if (response.status === 400) throw new HttpError(400, 'validation_failed', 'Enter your Traveller Name and password.');
+    if (response.status === 400) {
+      // An email address instead of a Traveller Name: only AGT IAM decides what counts as one (spec IAM-5).
+      if (code === 'INVALID_IDENTIFIER_FORMAT') {
+        throw new HttpError(400, 'validation_failed', 'Enter your Traveller Name, not an email address.', {
+          fields: [fieldError('travellerName', 'email_not_allowed', 'Enter your Traveller Name, not an email address.')],
+        });
+      }
+      // The app's own App ID is wrong or missing: a configuration problem, not the traveller's input.
+      if (code === 'MISSING_APP_ID') {
+        this.log.error('AGT IAM refused this app (400 MISSING_APP_ID): check iam.appId.');
+        throw iamUnavailable();
+      }
+      throw new HttpError(400, 'validation_failed', 'Enter your Traveller Name and password.');
+    }
     if (response.status === 401 && (code === undefined || credentialCodes.has(code))) {
       if (code === undefined) this.log.warn('AGT IAM refused a sign-in with 401 and no error code; treated as invalid credentials.');
       invalidIamCredentials();
@@ -238,7 +253,7 @@ export class IamClient implements IamVerifier {
       this.log.error('AGT IAM sent a sign-in answer the app does not understand.');
       throw badGateway();
     }
-    if (!body.authenticated) invalidIamCredentials();
+    if (body.authenticated !== true || body.verified !== true) invalidIamCredentials();
     const authorization = body.applicationAuthorization;
     if (!body.traveller || !authorization) {
       this.log.error('AGT IAM sent a sign-in answer without the traveller or the authorization.');
@@ -249,9 +264,13 @@ export class IamClient implements IamVerifier {
       throw badGateway();
     }
     const permission = (authorization.permissionAssigned ?? '').trim();
-    if (!authorization.isAuthorized || !permission || noAccessTiers.has(permission.toUpperCase())) throw accessDenied();
-    // A traveller name is at most 42 characters in AGT IAM; anything longer is cut, never refused.
+    if (!authorization.isAuthorized || !permission || permission.toUpperCase() === NO_ACCESS) throw accessDenied();
+    // A Traveller Name is at most 42 code points in AGT IAM; anything longer is cut, an empty one refused (IAM-4).
     const name = [...(body.traveller.travellerName ?? '').trim()].slice(0, 42).join('');
+    if (!name) {
+      this.log.error('AGT IAM sent a sign-in answer without a Traveller Name.');
+      throw badGateway();
+    }
     return {
       travellerId: body.traveller.agtTravellerId,
       travellerName: name,

@@ -165,7 +165,7 @@ twice adds nothing. The audit log records the action, the files and the counts, 
 | Method and path | Purpose |
 | --- | --- |
 | `GET /api/health` | `{ "status": "ok" }` when the server and its database answer (SRV-11) |
-| `GET /api/settings/public` | The settings the player UI needs: `siteTitle`, `supportUrl`, `quizShortLength`, `quizLongLength`, `agtSignIn` (AGT sign-in is on and configured) and `leaderboards` (`leaderboards.enabled`, #49) (CFG-10) |
+| `GET /api/settings/public` | The settings the player UI needs: `siteTitle`, `supportUrl`, `quizShortLength`, `quizLongLength`, `iam` (`{ signIn }`: AGT sign-in is on and configured, spec IAM-1), `agtSignIn` (the same value; **deprecated** since 2.3.0, removed in 3.0.0: read `iam.signIn`) and `leaderboards` (`leaderboards.enabled`, #49) (CFG-10) |
 | `GET /api/categories` | Every category, `[{ id, shortName, name, description, priority, questionCount }]`, lower `priority` first, then by name; `questionCount` counts approved questions. A plain array (API-8) |
 | `GET /api/categories/{id}/leaderboard` | A category's leaderboard while `leaderboards.enabled` is on (#49): `{ category, minimumAnswers, entries: [{ rank, displayName, bestPercent, plays }] }` |
 | `GET /api/categories/{id}/quiz?length=short\|long\|all` | A random quiz: `{ category, length, questions, attempt }`, with `quiz.shortLength`, `quiz.longLength` or all approved questions (fewer when the category has fewer). Each question is `{ id, prompt, choices: [{ id, text }], correctChoiceIds, authorCredit }`, choices shuffled anew for every quiz (each keeps its ID); more than one correct choice makes it a multi-answer question. `attempt` is `{ id, token, expiresAt }`, the signed attempt a member's result sends back (#45). An unknown or malformed `id` answers `404 not_found` |
@@ -176,7 +176,7 @@ twice adds nothing. The audit log records the action, the files and the counts, 
 | `GET /api/admin/session` | `{ username, version, setupPasswordStillSet }` |
 | `POST /api/admin/password` | `{ currentPassword, password }`: changes the password, ends every other session; `200 { username }` |
 | `POST /api/member/login` | `{ username, password }`: signs a member in (the username ignoring case) and records the time (#48), so it is a data write: `503 maintenance` during a restore; `200` the member: `{ id, username, displayName, role, authSource }` |
-| `POST /api/member/iam/login` | `{ travellerName, password }`: signs a member in with their AGT account through AGT IAM (#18); the first sign-in creates the member, every sign-in sets the role from the AGT tier. The password goes only to AGT IAM; `200` the member |
+| `POST /api/member/iam/login` | `{ travellerName, password }`: signs a member in with their AGT account through AGT IAM (#18); the first sign-in creates the member, every sign-in sets the role from the AGT tier, matched exactly (spec IAM-7). The password goes only to AGT IAM; `200` the member. An email address instead of a Traveller Name answers `400 validation_failed` with the field code `email_not_allowed` on `travellerName` |
 | `POST /api/member/logout` | Ends the member session; `204` |
 | `GET /api/member/session` | The signed-in member |
 | `POST /api/member/password` | `{ currentPassword, password }`: changes a local member's password, ends their other sessions; `200` the member |
@@ -284,7 +284,7 @@ and `fields` lists field-level problems, each with a `field` (the request proper
 
 Field codes: `required`, `too_long` (`{ max }`), `too_short` (`{ min }`), `out_of_range` (`{ min?, max? }`),
 `too_many` (`{ max }`), `too_few` (`{ min }`, a list with too few items), `invalid_format`, `invalid_url`,
-`not_allowed`, `duplicate`, `mismatch` (`{ other }`), `same_as_setup_password` and `correct_choice_required` (a
+`not_allowed`, `duplicate`, `mismatch` (`{ other }`), `same_as_setup_password`, `email_not_allowed` (an email address where AGT IAM needs a Traveller Name, spec IAM-5) and `correct_choice_required` (a
 question without a correct answer).
 
 ## Notices
