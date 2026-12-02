@@ -37,6 +37,8 @@ All notable changes to AGT Galactic Trivia are documented in this file. The form
 - **Role map example:** `config.example.yaml` and the README map AGT IAM's real tiers:
   `{ WRITE: Editor, SUBADMIN1: Moderator, SUBADMIN2: Moderator, ADMIN: Moderator }`. Check your own `iam.roleMap`:
   tiers are matched exactly, so a map of role names like `{ Editor: Editor }` matches nothing.
+- `POST /api/member/password` answers an AGT member with `409 managed_by_iam` instead of `403 forbidden`, as spec
+  MEM-6 requires: their password belongs to their AGT account.
 
 ### Deprecated
 

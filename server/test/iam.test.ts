@@ -313,6 +313,11 @@ describe('AGT sign-in through the app (#18)', () => {
       assert.equal((await replace({ displayName: 'Atlas Walker', role: 'Moderator', isActive: true })).json().error, 'managed_by_iam');
       const password = await app.inject({ method: 'POST', url: `/api/admin/members/${id}/password`, headers: { cookie: admin, ...csrf }, payload: { password: 'Another-Password-1!' } });
       assert.equal(password.json().error, 'managed_by_iam');
+      // Nor can the member set one: their password belongs to their AGT account (spec MEM-6).
+      const own = await app.inject({ method: 'POST', url: '/api/member/password', headers: { cookie: cookieOf(signedIn), ...csrf }, payload: { currentPassword: agtPassword, password: 'Another-Password-1!' } });
+      assert.equal(own.statusCode, 409);
+      assert.equal(own.json().error, 'managed_by_iam');
+      assert.equal((await session(cookieOf(signedIn))).statusCode, 200, 'the refused change ends no session');
       const listed = (await app.inject({ url: '/api/admin/members', headers: { cookie: admin } })).json().items[0];
       assert.deepEqual([listed.travellerId, listed.iamPermission, listed.username], ['AGT-1001', 'Traveller', null]);
       // Deactivated: signed out, and IAM's yes is not enough to sign in again.
