@@ -136,13 +136,12 @@ played, never a score. The server grades them against the category's approved qu
   the answer is `409 conflict` and nothing is saved.
 - There are 1 to as many answers as the category has approved questions (`answers` `too_few` or `too_many`); an
   unknown category answers `404`.
-- `attemptToken` (#45) is the `attempt.token` of the quiz `GET /api/categories/{id}/quiz` drew: an HMAC the server
+- `attemptToken` (#45, required since 3.0.0; `400 validation_failed` with `attemptToken` `required` without it) is the `attempt.token` of the quiz `GET /api/categories/{id}/quiz` drew: an HMAC the server
   signs with a generated key (`app_secrets`, SEC-8) over the attempt ID, the category, the length, the drawn questions
-  in order and an expiry a day later. Drawing a quiz stores nothing. With the token, the result's `categoryId`,
+  in order and an expiry a day later. Drawing a quiz stores nothing. The result's `categoryId`,
   `length` and question IDs, in the order drawn, must match it (`400 attempt_invalid`, `params.reason` `invalid`,
   `expired` or `mismatch`). An attempt is saved once: sending it again answers `200` with the saved result (and no
-  `skippedQuestionIds`), and another member sending it gets `409 conflict`. **A result without `attemptToken` is
-  deprecated**: it is still graded and saved as before, but 3.0.0 will refuse it (VER-10).
+  `skippedQuestionIds`), and another member sending it gets `409 conflict`.
 
 The audit log records a saved result with its category, length, score and total, never the answers (LOG-14).
 
@@ -199,7 +198,7 @@ twice adds nothing. The audit log records the action, the files and the counts, 
 | `PUT /api/member/categories/{id}` | The same fields and `version`: replaces the category; `200 { category, notices }` |
 | `POST /api/member/categories/{id}/move-questions` | `{ targetCategoryId, version }`: moves every question of the category to another one (Moderators, #47); `200 { source, target, moved, notices }` |
 | `DELETE /api/member/categories/{id}?version=` | Deletes a category without questions (`409 category_not_empty` otherwise); `204` |
-| `POST /api/member/results` | `{ categoryId, length, attemptToken, answers: [{ questionId, choiceIds }] }`: grades a finished quiz and saves it in the member's history (#21); `201 { result, skippedQuestionIds, notices }`, or `200` with the saved result when the attempt was already saved (#45; `attemptToken` is optional until 3.0.0, deprecated without). A result is `{ id, categoryId, categoryName, length, score, total, percent, finishedAt }`; `percent` is rounded, but 100 only for a perfect score and 0 only for none right |
+| `POST /api/member/results` | `{ categoryId, length, attemptToken, answers: [{ questionId, choiceIds }] }`: grades a finished quiz and saves it in the member's history (#21); `201 { result, skippedQuestionIds, notices }`, or `200` with the saved result when the attempt was already saved (#45; `attemptToken` is required since 3.0.0). A result is `{ id, categoryId, categoryName, length, score, total, percent, finishedAt }`; `percent` is rounded, but 100 only for a perfect score and 0 only for none right |
 | `GET /api/member/results` | The member's own results, newest first: `{ items, nextCursor }` (API-8; `limit`, `cursor`, `categoryId`) |
 | `DELETE /api/member/results` | Clears the member's own history; `204` |
 | `GET /api/member/stats` | Per category that still exists: `[{ categoryId, categoryName, plays, bestPercent, averagePercent, lastPlayedAt, recentPercents }]`, the most recently played first; percentages are rounded like `percent`; `recentPercents` holds the latest 10 results' percentages, oldest first (#72) |

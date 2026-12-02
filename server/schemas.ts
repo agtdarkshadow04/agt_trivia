@@ -601,10 +601,10 @@ export const QuizResult = object({
 export const ResultCreateBody = object({
   categoryId: Type.String({ maxLength: 64 }),
   length: QuizLength,
-  attemptToken: Type.Optional(Type.String({
+  attemptToken: Type.String({
     maxLength: 1024,
-    description: "The `attempt.token` of the quiz that was played (#45): the answers must then be exactly its questions, in the order drawn, and the attempt is saved once (sending it again returns `200` with the saved result). A result without it is deprecated and will be refused from 3.0.0.",
-  })),
+    description: "The `attempt.token` of the quiz that was played (#45): the answers must be exactly its questions, in the order drawn, and the attempt is saved once (sending it again returns `200` with the saved result). Required since 3.0.0.",
+  }),
   answers: Type.Array(object({
     questionId: Type.String({ maxLength: 64 }),
     choiceIds: Type.Array(Type.String({ maxLength: 64 }), { maxItems: 4, description: 'The chosen answers; empty counts as wrong.' }),

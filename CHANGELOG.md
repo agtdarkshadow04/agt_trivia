@@ -12,6 +12,12 @@ All notable changes to AGT Galactic Trivia are documented in this file. The form
   `PUT /api/member/preferences` answers `200 { preferences, notices }`, like every other create and replace route
   (API-2). Before, they answered the bare report and the bare preferences, deprecated since 2.2.0 (#63).
 
+### Removed
+
+- **Breaking:** saving a result (`POST /api/member/results`) without `attemptToken` is refused with
+  `400 validation_failed` (`attemptToken` `required`). Send the `attempt.token` of the quiz
+  `GET /api/categories/{id}/quiz` drew; it has been deprecated since 2.1.0. The player UI has always sent it (#95).
+
 ## [2.2.1] - 2026-12-01
 
 ### Fixed

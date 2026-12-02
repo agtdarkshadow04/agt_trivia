@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { after, before, describe, it } from 'node:test';
 import type { FastifyInstance } from 'fastify';
 import { join } from 'node:path';
-import { ATTEMPT_KEY_NAME, ATTEMPT_TTL_MS, ensureAttemptKey } from '../attempts.js';
+import { ATTEMPT_KEY_NAME, ATTEMPT_TTL_MS, ensureAttemptKey, issueAttempt } from '../attempts.js';
 import { buildApp } from '../app.js';
 import { withDataWrite } from '../dataWrite.js';
 import { openDatabase } from '../db.js';
@@ -53,8 +53,13 @@ describe('member score history', () => {
   const as = (key: keyof typeof cookies, method: 'GET' | 'POST' | 'DELETE', url: string, payload?: object) => app.inject({
     method, url, headers: { cookie: cookies[key], ...(method === 'GET' ? {} : csrf) }, ...(payload ? { payload } : {}),
   });
+  /** A signed attempt for exactly `answers`, as if the server had drawn those questions (#45, required since 3.0.0). */
+  const tokenFor = (categoryId: string, answers: object[], length = 'short') => issueAttempt(context.db, {
+    categoryId, length: length as 'short', questionIds: answers.map((entry) => (entry as { questionId: string }).questionId),
+  }).token;
   const submit = (key: keyof typeof cookies, answers: object[], extra: Record<string, unknown> = {}) => as(key, 'POST', '/api/member/results', {
-    categoryId: space.category.id, length: 'short', answers, ...extra,
+    categoryId: space.category.id, length: 'short', answers,
+    attemptToken: tokenFor(String(extra.categoryId ?? space.category.id), answers, String(extra.length ?? 'short')), ...extra,
   });
   const codes = (response: { json(): { fields: { field: string; code: string }[] } }) => response.json().fields.map((field) => [field.field, field.code]);
 
@@ -183,7 +188,7 @@ describe('member score history', () => {
     const cleo = await memberCookie(context, 'r.cleo');
     const empty = await withDataWrite(context.operations, () => insertCategory(context.db, { shortName: 'brief', name: 'Brief', description: 'd', priority: 1 }));
     const question = await withDataWrite(context.operations, () => insertQuestion(context.db, sampleQuestion(empty.id, 'Brief?')));
-    await app.inject({ method: 'POST', url: '/api/member/results', headers: { cookie: cleo, ...csrf }, payload: { categoryId: empty.id, length: 'all', answers: [answer(question)] } });
+    await app.inject({ method: 'POST', url: '/api/member/results', headers: { cookie: cleo, ...csrf }, payload: { categoryId: empty.id, length: 'all', attemptToken: tokenFor(empty.id, [answer(question)], 'all'), answers: [answer(question)] } });
     await withDataWrite(context.operations, () => {
       context.db.connection.prepare('DELETE FROM questions WHERE id = ?').run(question.id);
       deleteCategory(context.db, empty.id, 1);
@@ -204,7 +209,7 @@ describe('member score history', () => {
 
     const doomed = await createMember(context, 'r.doomed', 'Player');
     const cookie = await memberCookie(context, 'r.doomed');
-    await app.inject({ method: 'POST', url: '/api/member/results', headers: { cookie, ...csrf }, payload: { categoryId: space.category.id, length: 'all', answers: [answer(space.questions[0])] } });
+    await app.inject({ method: 'POST', url: '/api/member/results', headers: { cookie, ...csrf }, payload: { categoryId: space.category.id, length: 'all', attemptToken: tokenFor(space.category.id, [answer(space.questions[0])], 'all'), answers: [answer(space.questions[0])] } });
     const count = () => (context.db.connection.prepare('SELECT count(*) AS n FROM quiz_results WHERE member_id = ?').get(doomed.id) as { n: number }).n;
     assert.equal(count(), 1);
     await withDataWrite(context.operations, () => new AdminMemberService(context).delete(doomed.id));
@@ -227,7 +232,7 @@ describe('member score history', () => {
     const entry = context.logs.listAudit({}, null, 200).find((candidate) => candidate.targetId === id)!;
     assert.equal(entry.action, 'createResult');
     assert.equal(entry.actorType, 'member');
-    assert.deepEqual(entry.details, { categoryId: space.category.id, length: 'short', score: 1, total: 1, attempt: 'none' });
+    assert.deepEqual(entry.details, { categoryId: space.category.id, length: 'short', score: 1, total: 1, attempt: 'verified' });
     assert.doesNotMatch(JSON.stringify(entry), new RegExp(space.questions[0].choices[0].id));
   });
 });
@@ -346,10 +351,14 @@ describe('signed quiz attempts (#45)', () => {
     });
   });
 
-  it('still saves a result without a token, as before (deprecated until 3.0.0)', async () => {
+  it('refuses a result without a token (required since 3.0.0)', async () => {
     const quiz = await draw();
+    const before = (await history('dan')).length;
     const response = await save('dan', { categoryId: quiz.category.id, length: quiz.length, answers: answersFor(quiz) });
-    assert.equal(response.statusCode, 201, response.body);
+    assert.equal(response.statusCode, 400, response.body);
+    assert.equal(response.json().error, 'validation_failed');
+    assert.deepEqual(response.json().fields.map((field: { field: string; code: string }) => [field.field, field.code]), [['attemptToken', 'required']]);
+    assert.equal((await history('dan')).length, before, 'nothing saved');
   });
 });
 
