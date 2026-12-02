@@ -159,7 +159,7 @@ test('the report dialog and the reported questions fit every width, and 300 px a
     data: { reason: 'outdated', note: 'A long note that should wrap nicely on a narrow screen without scrolling sideways at all.' },
   });
   expect(created.status(), await created.text()).toBe(201);
-  const { id, version } = await created.json() as { id: string; version: number };
+  const { id, version } = (await created.json() as { report: { id: string; version: number } }).report;
 
   for (const [scale, widths] of [['1', [300, 520, 760, 1180]], ['2', [300]]] as const) {
     for (const page of [player, moderator]) {
