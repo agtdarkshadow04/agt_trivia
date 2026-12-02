@@ -82,7 +82,7 @@ function PageMenu({ links, currentPage, returnFocusRef, onClose, onOpenPage }: {
  * sign-out (A11Y-4), `<main id="main-content">`, and the `site-footer` with the
  * Alliance links and the support link. The brand returns to the category list.
  */
-export function Layout({ siteTitle, supportUrl, member, status, reviewCount, leaderboards = false, ranked = false, currentPage = null, onHome, onOpenPage, onMemberChanged, onSignedOut, children }: {
+export function Layout({ siteTitle, supportUrl, member, status, reviewCount, ranked = false, currentPage = null, onHome, onOpenPage, onMemberChanged, onSignedOut, children }: {
   siteTitle: string;
   /** `site.supportUrl`, once the public settings have loaded. */
   supportUrl: string | null;
@@ -91,9 +91,7 @@ export function Layout({ siteTitle, supportUrl, member, status, reviewCount, lea
   status: string;
   /** Moderators: the questions waiting for review (#19); null for everyone else or while unknown. */
   reviewCount: number | null;
-  /** `leaderboards.enabled` (#49): the account menu offers the opt-in. */
-  leaderboards?: boolean;
-  /** `ranked.enabled` (#66): members get the Ranked page. */
+  /** `ranked.enabled` (#66): members get the Ranked page, and the account menu offers the board's opt-in. */
   ranked?: boolean;
   /** The member page being shown (`?page=`), marked `aria-current="page"` (#70). */
   currentPage?: Page | null;
@@ -237,7 +235,7 @@ export function Layout({ siteTitle, supportUrl, member, status, reviewCount, lea
       {accountOpen && member && (
         <AccountDialog
           member={member}
-          leaderboards={leaderboards || ranked}
+          rankedBoard={ranked}
           returnFocusRef={accountButton}
           onClose={() => setAccountOpen(false)}
           onChanged={onMemberChanged}

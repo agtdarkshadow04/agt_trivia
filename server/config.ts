@@ -2,7 +2,7 @@ import { readFileSync, statSync } from 'node:fs';
 import { Type, type Static, type TSchema } from '@sinclair/typebox';
 import { Value } from '@sinclair/typebox/value';
 import { parse as parseYaml } from 'yaml';
-import { backupLimits, leaderboardSizeLimits, quizLengthLimits, quizLengthsError, rankedLimits } from '../src/lib/validation.js';
+import { backupLimits, quizLengthLimits, quizLengthsError, rankedLimits } from '../src/lib/validation.js';
 
 /**
  * `config.yaml`: its TypeBox schema (CFG-3), the standard keys (CFG-5) and the
@@ -53,16 +53,6 @@ export const EDITABLE_SETTINGS = {
     integer(quizLengthLimits.long.min, quizLengthLimits.long.max),
     30,
     'Number of questions in a long quiz (2-500, more than quiz.shortLength).',
-  ),
-  'leaderboards.enabled': editable(
-    Type.Boolean(),
-    false,
-    'Whether each category has a public leaderboard of the members who chose to appear on it (#49). Deprecated: Ranked mode replaces it (#66).',
-  ),
-  'leaderboards.size': editable(
-    integer(leaderboardSizeLimits.min, leaderboardSizeLimits.max),
-    10,
-    'How many members a leaderboard shows (3-50).',
   ),
   'ranked.enabled': editable(Type.Boolean(), false, 'Whether members can play ranked runs, and the ranked board is public (#66).'),
   'ranked.questionsPerRun': editable(
@@ -179,10 +169,6 @@ export const ConfigSchema = Type.Object({
     shortLength: fileSetting('quiz.shortLength'),
     longLength: fileSetting('quiz.longLength'),
   }),
-  leaderboards: group({
-    enabled: fileSetting('leaderboards.enabled'),
-    size: fileSetting('leaderboards.size'),
-  }),
   ranked: group({
     enabled: fileSetting('ranked.enabled'),
     questionsPerRun: fileSetting('ranked.questionsPerRun'),
@@ -223,6 +209,14 @@ type ParsedConfig = Static<typeof ConfigSchema>;
 /** The validated configuration with every default applied; `server.host` is always resolved. */
 export type AppConfig = ParsedConfig & {
   server: ParsedConfig['server'] & { host: string };
+};
+
+/**
+ * Groups earlier versions accepted and a major version removed (VER-3), with
+ * what to do: a clearer message than "Unexpected property" (SRV-8).
+ */
+const REMOVED_GROUPS: Readonly<Record<string, string>> = {
+  leaderboards: 'removed in 3.0.0 with the per-category leaderboards; delete these keys (the ranked board, ranked.*, replaces them)',
 };
 
 export class ConfigError extends Error {
@@ -296,6 +290,12 @@ export function parseConfig(text: string, options: ConfigOptions = {}): AppConfi
   }
   const tree = withoutNulls(raw) ?? {};
   if (!isTree(tree)) throw new ConfigError(`Invalid ${source}: (root): Expected object`);
+  for (const [group, reason] of Object.entries(REMOVED_GROUPS)) {
+    const value = tree[group];
+    if (value === undefined) continue;
+    const keys = isTree(value) && Object.keys(value).length ? Object.keys(value).map((key) => `${group}.${key}`) : [group];
+    throw new ConfigError(`Invalid ${source}: ${keys.join(', ')}: ${reason}`);
+  }
 
   // Defaults fill only absent keys; every value the file sets is then checked.
   const withDefaults = Value.Default(ConfigSchema, structuredClone(tree));

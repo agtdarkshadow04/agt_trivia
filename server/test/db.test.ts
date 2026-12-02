@@ -51,6 +51,17 @@ describe('migrations (DATA-3, DATA-4)', () => {
     }
   });
 
+  it('deletes the removed leaderboards settings and keeps the rest (#96)', () => {
+    const sqlite = openSqlite(':memory:');
+    const removal = MIGRATIONS.findIndex((migration) => migration.name === '0013_remove_leaderboards');
+    runMigrations(sqlite, MIGRATIONS.slice(0, removal));
+    const insert = sqlite.prepare("INSERT INTO settings (key, value, created_at, updated_at) VALUES (?, ?, '2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z')");
+    for (const [key, value] of [['leaderboards.enabled', 'true'], ['leaderboards.size', '20'], ['site.title', '"Trivia Night"']]) insert.run(key, value);
+    runMigrations(sqlite);
+    assert.deepEqual(sqlite.prepare('SELECT key, value FROM settings ORDER BY key').all(), [{ key: 'site.title', value: '"Trivia Night"' }]);
+    sqlite.close();
+  });
+
   it('refuses a newer schema without changing it (SRV-8, DATA-4)', () => {
     const directory = mkdtempSync(join(tmpdir(), 'agt-trivia-db-'));
     try {

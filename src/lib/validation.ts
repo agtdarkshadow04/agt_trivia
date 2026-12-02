@@ -13,9 +13,6 @@ export const quizLengthLimits = {
   long: { min: 2, max: 500 },
 } as const;
 
-/** CFG-6: how many members a leaderboard shows (`leaderboards.size`, #49). */
-export const leaderboardSizeLimits = { min: 3, max: 50 } as const;
-
 /** CFG-6: the allowed `ranked.*` values (#66). */
 export const rankedLimits = {
   questionsPerRun: { min: 3, max: 50 },

@@ -12,8 +12,19 @@ All notable changes to AGT Galactic Trivia are documented in this file. The form
   `PUT /api/member/preferences` answers `200 { preferences, notices }`, like every other create and replace route
   (API-2). Before, they answered the bare report and the bare preferences, deprecated since 2.2.0 (#63).
 
+### Upgrade notes
+
+- `config.yaml` may no longer set `leaderboards.enabled` or `leaderboards.size`: the server refuses to start with one
+  line naming the key. Delete the `leaderboards` section (a section whose keys are all commented out is fine). The
+  dashboard's values for them are deleted by a migration.
+
 ### Removed
 
+- **Breaking:** the per-category **leaderboards** (#49), deprecated since 2.2.0: `GET /api/categories/{id}/leaderboard`,
+  the `leaderboards.enabled` and `leaderboards.size` settings, the `leaderboards` public setting, the
+  `leaderboards_closed` error, the **Leaderboard** button on a category and its `?category=<short name>&view=leaderboard`
+  page (an old link opens the category). The ranked board replaces them (#66), and **Show me on leaderboards** now
+  appears in the account menu only while Ranked mode is on (#96).
 - **Breaking:** saving a result (`POST /api/member/results`) without `attemptToken` is refused with
   `400 validation_failed` (`attemptToken` `required`). Send the `attempt.token` of the quiz
   `GET /api/categories/{id}/quiz` drew; it has been deprecated since 2.1.0. The player UI has always sent it (#95).

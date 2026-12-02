@@ -1,4 +1,4 @@
-import type { CategoryBody, CategoryStats, MyRanked, RankedLeaderboard, RankedQuestion, RankedRun, ManagedCategory, QuizResultRecord, MemberQuestion, MemberQuestionStatus, MemberSession, PublicCategory, PublicLeaderboard, PublicQuiz, PublicSettings, QuestionBody, QuestionCounts, QuestionPage, QuestionReport, QuizLength } from './api.js';
+import type { CategoryBody, CategoryStats, MyRanked, RankedLeaderboard, RankedQuestion, RankedRun, ManagedCategory, QuizResultRecord, MemberQuestion, MemberQuestionStatus, MemberSession, PublicCategory, PublicQuiz, PublicSettings, QuestionBody, QuestionCounts, QuestionPage, QuestionReport, QuizLength } from './api.js';
 import type { FieldError } from './errors.js';
 import { ApiError, apiRequest } from './client.js';
 
@@ -155,9 +155,7 @@ export const moveCategoryQuestions = (id: string, version: number, targetCategor
   )
 );
 
-// --- Leaderboards (#49) --------------------------------------------------------------
-
-export const getLeaderboard = (categoryId: string) => apiRequest<PublicLeaderboard>(`/api/categories/${encodeURIComponent(categoryId)}/leaderboard`);
+// --- Member preferences (#49) --------------------------------------------------------
 
 export const getMemberPreferences = () => apiRequest<{ leaderboardOptIn: boolean }>('/api/member/preferences');
 

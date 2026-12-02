@@ -80,11 +80,11 @@ describe('the OpenAPI document (API-10..API-13)', () => {
     }
   });
 
-  it('marks the deprecated routes, and only those (VER-10)', () => {
+  it('marks the deprecated routes, and only those (VER-10); none since 3.0.0', () => {
     const deprecated = Object.values(document.paths).flatMap((operations) => Object.values(operations))
       .filter((operation) => (operation as { deprecated?: boolean }).deprecated).map((operation) => operation.operationId);
-    // #66: the per-category leaderboards give way to the ranked board in 3.0.0.
-    assert.deepEqual(deprecated, ['getLeaderboard']);
+    // Nothing is deprecated since 3.0.0 removed the per-category leaderboards (#96).
+    assert.deepEqual(deprecated, []);
   });
 
   it('lists every error code in the ErrorBody schema and in docs/API.md (API-6)', () => {

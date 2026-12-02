@@ -372,6 +372,11 @@ test('follows deep links, ignoring case, and falls back to the list (FE-4)', asy
   await expect(page.getByRole('status').filter({ hasText: 'There is no category “nope”. Choose one below.' })).toBeVisible();
   await expect(page).toHaveURL(/\/$/);
 
+  // A per-category leaderboard link from 2.x opens the category itself (#96).
+  await page.goto('/?category=space&view=leaderboard');
+  await expect(page.getByRole('heading', { name: 'Choose quiz length' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Leaderboard' })).toHaveCount(0);
+
   await page.goto('/?category=empty');
   await expect(page.getByText('The category “empty” has no questions yet. Choose another one below.')).toBeVisible();
 

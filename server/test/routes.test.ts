@@ -9,8 +9,8 @@ import { apiRoutes } from '../routes.js';
 import { adminCookie, createMember, memberCookie, seedQuiz, testContext, totalChanges } from './helpers.js';
 
 describe('the route table', () => {
-  // Leaderboards and Ranked mode on, so their GET routes answer 200 like every other (#49, #66).
-  const context = testContext('leaderboards:\n  enabled: true\nranked:\n  enabled: true\n');
+  // Ranked mode on, so its GET routes answer 200 like every other (#66).
+  const context = testContext('ranked:\n  enabled: true\n');
   let app: FastifyInstance;
   before(async () => { app = buildApp(context); await app.ready(); });
   after(async () => { await app.close(); context.close(); });
