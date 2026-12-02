@@ -99,7 +99,9 @@ export interface PublicSettings {
   supportUrl: string;
   quizShortLength: number;
   quizLongLength: number;
-  /** Members can sign in with their AGT account (#18). */
+  /** AGT sign-in (spec IAM-1): `signIn` is true while members can sign in with their AGT account. */
+  iam: { signIn: boolean };
+  /** Deprecated since 3.0.0: the same as `iam.signIn`; removed in 4.0.0 (VER-10). */
   agtSignIn: boolean;
   /** `ranked.enabled` (#66). */
   ranked: boolean;

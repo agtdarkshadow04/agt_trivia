@@ -6,8 +6,42 @@ All notable changes to AGT Galactic Trivia are documented in this file. The form
 
 ## [3.0.0] - Unreleased
 
+### Upgrade notes
+
+- **AGT sign-in role map:** `iam.roleMap` matches AGT IAM's tiers exactly (`READ`, `WRITE`, `SUBADMIN1`, `SUBADMIN2`,
+  `ADMIN`). Before upgrading, check your `config.yaml`: a map of role names like `{ Editor: Editor }` matches nothing,
+  so every AGT member would get `iam.defaultRole`. See `config.example.yaml`.
+- **`iam.appId`:** a wrong application ID now makes AGT sign-in answer `503 iam_unavailable` and logs a server-log
+  error. Check the server log after upgrading if AGT sign-in is on.
+- `config.yaml` may no longer set `leaderboards.enabled` or `leaderboards.size`: the server refuses to start with one
+  line naming the key. Delete the `leaderboards` section (a section whose keys are all commented out is fine). The
+  dashboard's values for them are deleted by a migration.
+
+### Added
+
+- `GET /api/settings/public` returns `iam: { signIn }`, the AGT sign-in flag of AGT Web Application Specification
+  7.0.0 (IAM-1).
+- An email address entered as the Traveller Name gets its own message, "Enter your Traveller Name, not an email
+  address." (`400 validation_failed` with the field code `email_not_allowed`, spec IAM-5), in every language.
+
 ### Changed
 
+- **Spec:** the app follows AGT Web Application Specification **7.0.0** (tag `v7.0.0`). The spec now standardizes
+  member accounts (§9.4) and AGT sign-in (§9.5), so they are no longer deviations.
+- **AGT sign-in reads AGT IAM's answers by the 7.0.0 rules:**
+  - a sign-in needs `verified` as well as `authenticated`;
+  - `expiresIn` in the form `"86400s (24h)"` now limits the session to 24 hours (it was ignored before);
+  - only the `error` field of an error answer is read;
+  - an answer with an empty Traveller Name is refused (`502 iam_bad_gateway`);
+  - `400 MISSING_APP_ID` means `iam.appId` is wrong, and now answers `503 iam_unavailable` with a server-log
+    error instead of `400 validation_failed`.
+- **Tiers:** `NONE` is no longer refused. AGT IAM never sends it; like any tier `iam.roleMap` does not list, it gets
+  `iam.defaultRole`. `NOACCESS` and an empty tier are still refused.
+- **Role map example:** `config.example.yaml` and the README map AGT IAM's real tiers:
+  `{ WRITE: Editor, SUBADMIN1: Moderator, SUBADMIN2: Moderator, ADMIN: Moderator }`. Check your own `iam.roleMap`:
+  tiers are matched exactly, so a map of role names like `{ Editor: Editor }` matches nothing.
+- `POST /api/member/password` answers an AGT member with `409 managed_by_iam` instead of `403 forbidden`, as spec
+  MEM-6 requires: their password belongs to their AGT account.
 - **Show me on leaderboards** in the account menu is now **Show me publicly**, in every language, and its help says what
   becomes public: the display name on the ranked board, with the rating, runs and accuracy, while practice scores stay
   private. The API field keeps its name, `leaderboardOptIn` (#97).
@@ -15,11 +49,9 @@ All notable changes to AGT Galactic Trivia are documented in this file. The form
   `PUT /api/member/preferences` answers `200 { preferences, notices }`, like every other create and replace route
   (API-2). Before, they answered the bare report and the bare preferences, deprecated since 2.2.0 (#63).
 
-### Upgrade notes
+### Deprecated
 
-- `config.yaml` may no longer set `leaderboards.enabled` or `leaderboards.size`: the server refuses to start with one
-  line naming the key. Delete the `leaderboards` section (a section whose keys are all commented out is fine). The
-  dashboard's values for them are deleted by a migration.
+- `agtSignIn` in `GET /api/settings/public`: read `iam.signIn` instead. It is removed in 4.0.0 (VER-10).
 
 ### Removed
 
@@ -31,6 +63,11 @@ All notable changes to AGT Galactic Trivia are documented in this file. The form
 - **Breaking:** saving a result (`POST /api/member/results`) without `attemptToken` is refused with
   `400 validation_failed` (`attemptToken` `required`). Send the `attempt.token` of the quiz
   `GET /api/categories/{id}/quiz` drew; it has been deprecated since 2.1.0. The player UI has always sent it (#95).
+
+### Security
+
+- An AGT IAM error answer's `message` and `travellerFound` are never read, logged or passed on; `travellerFound`
+  would confirm that an account exists.
 
 ## [2.2.1] - 2026-12-01
 

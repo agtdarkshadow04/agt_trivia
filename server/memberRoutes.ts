@@ -119,7 +119,7 @@ export const memberRoutes: readonly RouteDefinition[] = [
     operationId: 'changeMemberPassword',
     tag: 'auth',
     summary: "Change the signed-in member's password, ending their other sessions.",
-    description: 'Only for members with a local account (`403 forbidden` otherwise). Needs the current password.',
+    description: 'Only for members with a local account: an AGT member gets `409 managed_by_iam` (spec MEM-6). Needs the current password.',
     schema: { body: S.PasswordChange, response: { 200: S.MemberSession } },
     handler: async (context, request, reply) => {
       const { currentPassword, password } = request.body as { currentPassword: string; password: string };

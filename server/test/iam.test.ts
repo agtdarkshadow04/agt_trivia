@@ -103,14 +103,55 @@ describe('the AGT IAM client (#18)', () => {
     assert.equal((await moderatorDefault.verify('Atlas Walker', agtPassword)).role, 'Moderator');
   });
 
-  it('refuses wrong credentials, the NOACCESS and NONE tiers and unauthorized travellers', async () => {
+  it('refuses wrong credentials, the NOACCESS and empty tiers and unauthorized travellers (spec IAM-4)', async () => {
     const { client: iamClient } = client();
     await assert.rejects(iamClient.verify('Atlas Walker', 'wrong'), { error: 'invalid_credentials', statusCode: 401 });
     await assert.rejects(iamClient.verify('Nobody', agtPassword), { error: 'invalid_credentials' });
     await assert.rejects(iamClient.verify('No Access', agtPassword), { error: 'app_access_denied', statusCode: 403 });
     await assert.rejects(iamClient.verify('Not Authorized', agtPassword), { error: 'app_access_denied' });
-    travellers.push({ id: 'AGT-1005', name: 'None Tier', password: agtPassword, permission: 'none' });
-    await assert.rejects(iamClient.verify('None Tier', agtPassword), { error: 'app_access_denied' });
+    travellers.push({ id: 'AGT-1005', name: 'Lowercase Tier', password: agtPassword, permission: 'noaccess' });
+    await assert.rejects(iamClient.verify('Lowercase Tier', agtPassword), { error: 'app_access_denied' });
+    travellers.push({ id: 'AGT-1007', name: 'Empty Tier', password: agtPassword, permission: '  ' });
+    await assert.rejects(iamClient.verify('Empty Tier', agtPassword), { error: 'app_access_denied' });
+    // IAM never sends NONE (spec 7.0.0): it is an unlisted tier like any other, mapped to iam.defaultRole.
+    travellers.push({ id: 'AGT-1008', name: 'None Tier', password: agtPassword, permission: 'NONE' });
+    assert.equal((await iamClient.verify('None Tier', agtPassword)).role, 'Player');
+  });
+
+  it('maps the 7.0.0 answers: verified, an email address, a missing App ID, an empty name (spec IAM-4, IAM-5)', async () => {
+    const json = (status: number, body: unknown) => (response: http.ServerResponse) =>
+      response.writeHead(status, { 'content-type': 'application/json' }).end(JSON.stringify(body));
+    const authorized = (changes: Record<string, unknown>, traveller: Record<string, unknown> = {}) => ({
+      authenticated: true, verified: true,
+      traveller: { travellerName: 'Atlas Walker', agtTravellerId: 'AGT-1001', ...traveller },
+      applicationAuthorization: { requestedAppId: 'agt-trivia-test', permissionAssigned: 'WRITE', isAuthorized: true },
+      ...changes,
+    });
+    const cases: [(response: http.ServerResponse) => void, string, number][] = [
+      [json(200, authorized({ verified: false })), 'invalid_credentials', 401],
+      [json(200, authorized({ verified: undefined })), 'invalid_credentials', 401],
+      [json(400, { authenticated: false, error: 'MISSING_APP_ID' }), 'iam_unavailable', 503],
+      [json(400, { authenticated: false, error: 'MISSING_CREDENTIALS' }), 'validation_failed', 400],
+      [json(200, authorized({}, { travellerName: '   ' })), 'iam_bad_gateway', 502],
+      // Only `error` is read: a code under another key is no code at all.
+      [json(401, { code: 'INVALID_API_KEY' }), 'invalid_credentials', 401],
+    ];
+    for (const [answer, error, statusCode] of cases) {
+      canned = answer;
+      const { client: iamClient } = client();
+      await assert.rejects(iamClient.verify('Atlas Walker', agtPassword), (thrown: { error: string; statusCode: number }) => thrown.error === error && thrown.statusCode === statusCode, error);
+    }
+    canned = json(400, { authenticated: false, error: 'INVALID_IDENTIFIER_FORMAT' });
+    const { client: iamClient } = client();
+    await assert.rejects(iamClient.verify('someone@example.com', agtPassword), (thrown: { error: string; fields?: { field: string; code: string }[] }) =>
+      thrown.error === 'validation_failed' && thrown.fields?.[0]?.field === 'travellerName' && thrown.fields[0].code === 'email_not_allowed');
+    // travellerFound and message are never logged or passed on.
+    canned = json(401, { authenticated: false, error: 'ERR_INVALID_CREDENTIALS', message: 'Invalid password for Traveller record.', travellerFound: 'Atlas Walker' });
+    const log = logSpy();
+    const { client: quiet } = client(log);
+    await assert.rejects(quiet.verify('Atlas Walker', 'wrong'), (thrown: Error) => !thrown.message.includes('Traveller record') && !JSON.stringify(thrown).includes('travellerFound'));
+    assert.doesNotMatch(JSON.stringify([log.error.mock.calls, log.warn.mock.calls]), /Traveller record|travellerFound/);
+    canned = null;
   });
 
   it('maps IAM failures without retrying, logging only IAM\'s error code', async () => {
@@ -120,8 +161,8 @@ describe('the AGT IAM client (#18)', () => {
       [(response) => response.writeHead(429, { 'retry-after': '30' }).end('{}'), 'rate_limited', 429],
       [(response) => response.writeHead(500).end('{"error":"INTERNAL"}'), 'iam_bad_gateway', 502],
       [(response) => response.writeHead(200).end('not json'), 'iam_bad_gateway', 502],
-      [(response) => response.writeHead(200).end('{"authenticated":true}'), 'iam_bad_gateway', 502],
-      [(response) => response.writeHead(200).end(JSON.stringify({ authenticated: true, traveller: { agtTravellerId: 'x' }, applicationAuthorization: { requestedAppId: 'other-app', permissionAssigned: 'Editor', isAuthorized: true } })), 'iam_bad_gateway', 502],
+      [(response) => response.writeHead(200).end('{"authenticated":true,"verified":true}'), 'iam_bad_gateway', 502],
+      [(response) => response.writeHead(200).end(JSON.stringify({ authenticated: true, verified: true, traveller: { agtTravellerId: 'x', travellerName: 'X' }, applicationAuthorization: { requestedAppId: 'other-app', permissionAssigned: 'Editor', isAuthorized: true } })), 'iam_bad_gateway', 502],
       [(response) => response.writeHead(200).end(JSON.stringify({ authenticated: false })), 'invalid_credentials', 401],
       [(response) => response.writeHead(302, { location: 'https://elsewhere.example/' }).end(), 'iam_bad_gateway', 502],
       [(response) => response.writeHead(200).end(`{"pad":"${'x'.repeat(70 * 1024)}"}`), 'iam_bad_gateway', 502],
@@ -152,6 +193,7 @@ describe('the AGT IAM client (#18)', () => {
 
   it('reads IAM\'s token lifetime and cuts long traveller names', async () => {
     assert.equal(parseExpiresIn('90m'), 5400);
+    assert.equal(parseExpiresIn('86400s (24h)'), 86_400, 'the AGT IAM sandbox\'s form (spec IAM-4)');
     assert.equal(parseExpiresIn(3600), 3600);
     assert.equal(parseExpiresIn('2d'), 172_800);
     assert.equal(parseExpiresIn('soon'), undefined);
@@ -271,6 +313,11 @@ describe('AGT sign-in through the app (#18)', () => {
       assert.equal((await replace({ displayName: 'Atlas Walker', role: 'Moderator', isActive: true })).json().error, 'managed_by_iam');
       const password = await app.inject({ method: 'POST', url: `/api/admin/members/${id}/password`, headers: { cookie: admin, ...csrf }, payload: { password: 'Another-Password-1!' } });
       assert.equal(password.json().error, 'managed_by_iam');
+      // Nor can the member set one: their password belongs to their AGT account (spec MEM-6).
+      const own = await app.inject({ method: 'POST', url: '/api/member/password', headers: { cookie: cookieOf(signedIn), ...csrf }, payload: { currentPassword: agtPassword, password: 'Another-Password-1!' } });
+      assert.equal(own.statusCode, 409);
+      assert.equal(own.json().error, 'managed_by_iam');
+      assert.equal((await session(cookieOf(signedIn))).statusCode, 200, 'the refused change ends no session');
       const listed = (await app.inject({ url: '/api/admin/members', headers: { cookie: admin } })).json().items[0];
       assert.deepEqual([listed.travellerId, listed.iamPermission, listed.username], ['AGT-1001', 'Traveller', null]);
       // Deactivated: signed out, and IAM's yes is not enough to sign in again.
@@ -296,9 +343,11 @@ describe('AGT sign-in through the app (#18)', () => {
       const admin = await adminCookie(context);
       const settings = (enabled: boolean) => app.inject({ method: 'PUT', url: '/api/admin/settings', headers: { cookie: admin, ...csrf }, payload: { values: { 'iam.enabled': enabled } } });
       assert.equal((await signIn('Atlas Walker')).json().error, 'iam_disabled');
-      assert.equal((await app.inject('/api/settings/public')).json().agtSignIn, false);
+      assert.equal((await app.inject('/api/settings/public')).json().iam.signIn, false);
+      assert.equal((await app.inject('/api/settings/public')).json().agtSignIn, false, 'the deprecated flag still answers');
       const enabled = await settings(true);
       assert.deepEqual(enabled.json().iam, { enabled: true, available: true, missing: [] });
+      assert.equal((await app.inject('/api/settings/public')).json().iam.signIn, true);
       assert.equal((await app.inject('/api/settings/public')).json().agtSignIn, true);
       const cookie = cookieOf(await signIn('Atlas Walker'));
       assert.equal((await session(cookie)).statusCode, 200);

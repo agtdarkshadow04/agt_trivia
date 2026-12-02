@@ -63,7 +63,7 @@ describe('GET /api/settings/public (CFG-10)', () => {
       const response = await app.inject('/api/settings/public');
       assert.equal(response.statusCode, 200);
       assert.deepEqual(response.json(), {
-        siteTitle: 'Trivia Night', supportUrl: 'https://www.nms-agt.com/support', quizShortLength: 10, quizLongLength: 40, agtSignIn: false, ranked: false,
+        siteTitle: 'Trivia Night', supportUrl: 'https://www.nms-agt.com/support', quizShortLength: 10, quizLongLength: 40, iam: { signIn: false }, agtSignIn: false, ranked: false,
       });
     } finally {
       await app.close();

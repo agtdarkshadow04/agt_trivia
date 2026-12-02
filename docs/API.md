@@ -156,7 +156,7 @@ twice adds nothing. The audit log records the action, the files and the counts, 
 | Method and path | Purpose |
 | --- | --- |
 | `GET /api/health` | `{ "status": "ok" }` when the server and its database answer (SRV-11) |
-| `GET /api/settings/public` | The settings the player UI needs: `siteTitle`, `supportUrl`, `quizShortLength`, `quizLongLength`, `agtSignIn` (AGT sign-in is on and configured) and `ranked` (`ranked.enabled`, #66) (CFG-10). `leaderboards` was removed in 3.0.0 (#96) |
+| `GET /api/settings/public` | The settings the player UI needs: `siteTitle`, `supportUrl`, `quizShortLength`, `quizLongLength`, `iam` (`{ signIn }`: AGT sign-in is on and configured, spec IAM-1), `agtSignIn` (the same value; **deprecated** since 3.0.0, removed in 4.0.0: read `iam.signIn`) and `ranked` (`ranked.enabled`, #66) (CFG-10). `leaderboards` was removed in 3.0.0 (#96) |
 | `GET /api/categories` | Every category, `[{ id, shortName, name, description, priority, questionCount }]`, lower `priority` first, then by name; `questionCount` counts approved questions. A plain array (API-8) |
 | `GET /api/categories/{id}/quiz?length=short\|long\|all` | A random quiz: `{ category, length, questions, attempt }`, with `quiz.shortLength`, `quiz.longLength` or all approved questions (fewer when the category has fewer). Each question is `{ id, prompt, choices: [{ id, text }], correctChoiceIds, authorCredit }`, choices shuffled anew for every quiz (each keeps its ID); more than one correct choice makes it a multi-answer question. `attempt` is `{ id, token, expiresAt }`, the signed attempt a member's result sends back (#45). An unknown or malformed `id` answers `404 not_found` |
 | `GET /api/setup/status` | `{ adminExists, setupPasswordConfigured }` (AUTH-5) |
@@ -166,10 +166,10 @@ twice adds nothing. The audit log records the action, the files and the counts, 
 | `GET /api/admin/session` | `{ username, version, setupPasswordStillSet }` |
 | `POST /api/admin/password` | `{ currentPassword, password }`: changes the password, ends every other session; `200 { username }` |
 | `POST /api/member/login` | `{ username, password }`: signs a member in (the username ignoring case) and records the time (#48), so it is a data write: `503 maintenance` during a restore; `200` the member: `{ id, username, displayName, role, authSource }` |
-| `POST /api/member/iam/login` | `{ travellerName, password }`: signs a member in with their AGT account through AGT IAM (#18); the first sign-in creates the member, every sign-in sets the role from the AGT tier. The password goes only to AGT IAM; `200` the member |
+| `POST /api/member/iam/login` | `{ travellerName, password }`: signs a member in with their AGT account through AGT IAM (#18); the first sign-in creates the member, every sign-in sets the role from the AGT tier, matched exactly (spec IAM-7). The password goes only to AGT IAM; `200` the member. An email address instead of a Traveller Name answers `400 validation_failed` with the field code `email_not_allowed` on `travellerName` |
 | `POST /api/member/logout` | Ends the member session; `204` |
 | `GET /api/member/session` | The signed-in member |
-| `POST /api/member/password` | `{ currentPassword, password }`: changes a local member's password, ends their other sessions; `200` the member |
+| `POST /api/member/password` | `{ currentPassword, password }`: changes a local member's password, ends their other sessions; `200` the member. An AGT member gets `409 managed_by_iam` (spec MEM-6) |
 | `GET /api/member/questions` | Questions, newest first: `{ items, nextCursor }` (API-8; `limit`, `cursor`, `status`, `categoryId`, `q` to search the text, `mine=true`). Editors see only their own; Moderators every question. Each is `{ id, categoryId, prompt, status, choices: [{ id, text, isCorrect }], authorCredit, reviewNote, createdBy, createdByName, approvedAt, version, createdAt, updatedAt }` (#19) |
 | `GET /api/member/preferences`, `PUT /api/member/preferences` | The member's own `{ leaderboardOptIn }` (#49); any member, for themselves. `GET` answers the preferences, `PUT` answers `{ preferences, notices }` (API-2; the bare preferences before 3.0.0, #63) |
 | `GET /api/member/question-counts` | `{ mine: { draft, pending, approved, rejected }, reviewQueue, openReports }`: the member's own questions by status, and for Moderators the number of pending questions and of open question reports (#46; both `null` for Editors) |
@@ -273,7 +273,7 @@ and `fields` lists field-level problems, each with a `field` (the request proper
 
 Field codes: `required`, `too_long` (`{ max }`), `too_short` (`{ min }`), `out_of_range` (`{ min?, max? }`),
 `too_many` (`{ max }`), `too_few` (`{ min }`, a list with too few items), `invalid_format`, `invalid_url`,
-`not_allowed`, `duplicate`, `mismatch` (`{ other }`), `same_as_setup_password` and `correct_choice_required` (a
+`not_allowed`, `duplicate`, `mismatch` (`{ other }`), `same_as_setup_password`, `email_not_allowed` (an email address where AGT IAM needs a Traveller Name, spec IAM-5) and `correct_choice_required` (a
 question without a correct answer).
 
 ## Notices

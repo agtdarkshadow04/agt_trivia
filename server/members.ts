@@ -146,7 +146,8 @@ export class MemberAuthService {
   /** A local member changes their own password: every session of theirs ends, and the caller gets a new one (AUTH-4). */
   async changePassword(memberId: string, currentPassword: string, password: string, log: AuthLog): Promise<MemberSessionResult> {
     const found = repo.localMemberCredentials(this.context.db, memberId);
-    if (!found) throw new HttpError(403, 'forbidden', 'Only members with a local account have a password here.');
+    // The route needs a member session, so a member without local credentials is an AGT member (spec MEM-6).
+    if (!found) managedByIam();
     const result = await verifyPassword(currentPassword, found.passwordHash);
     if (!result.ok) {
       if (result.malformed) log.error('A stored member password hash is malformed or uses unsupported scrypt parameters.');
