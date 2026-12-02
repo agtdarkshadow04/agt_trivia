@@ -89,7 +89,7 @@ export const PublicSettings = object({
   iam: object({
     signIn: Type.Boolean({ description: 'Members can sign in with their AGT account: `iam.enabled` is on and AGT IAM is configured (spec IAM-1).' }),
   }, 'AGT sign-in (spec §9.5).'),
-  agtSignIn: Type.Boolean({ description: 'The same as `iam.signIn`. Deprecated since 2.3.0, use `iam.signIn`; removed in 3.0.0 (VER-10).' }),
+  agtSignIn: Type.Boolean({ deprecated: true, description: 'The same as `iam.signIn`. Deprecated since 3.0.0, use `iam.signIn`; removed in 4.0.0 (VER-10).' }),
   leaderboards: Type.Boolean({ description: '`leaderboards.enabled`: categories have public leaderboards (#49). Deprecated since 2.2.0; removed in 3.0.0 with the per-category boards (#66).' }),
   ranked: Type.Boolean({ description: '`ranked.enabled`: members can play ranked runs, and the ranked board is public (#66).' }),
 }, 'The settings the player UI needs (CFG-10); nothing sensitive.');
