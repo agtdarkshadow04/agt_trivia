@@ -152,6 +152,42 @@ describe('question reports', () => {
     assert.ok(!after.some((item) => item.id === created.id || item.id === orphan.id), 'deleted with the question');
   });
 
+  it('takes the typed answer with "My answer should have counted", only for Short answer and Fill in the blank (#102)', async () => {
+    const typed = await withDataWrite(context.operations, () => insertQuestion(context.db, sampleQuestion(categoryId, 'Which station guides travellers?', {
+      type: 'short_answer', choices: [], acceptedAnswers: ['The Atlas'],
+    })));
+    const blank = await withDataWrite(context.operations, () => insertQuestion(context.db, sampleQuestion(categoryId, 'The ___ guides travellers.', {
+      type: 'fill_blank', choices: [], acceptedAnswers: ['Atlas'],
+    })));
+    const post = (key: keyof typeof members, questionId: string, body: object) => as(key, 'POST', `/api/member/questions/${questionId}/reports`, body);
+
+    const response = await post('player', typed.id, { reason: 'answer_should_count', note: '', answer: '  Atlas Interface  ' });
+    assert.equal(response.statusCode, 201, response.body);
+    const created = response.json().report as QuestionReport;
+    assert.equal(created.reason, 'answer_should_count');
+    assert.equal(created.answer, 'Atlas Interface');
+    assert.equal((await post('editor', blank.id, { reason: 'answer_should_count', note: 'Close enough?', answer: 'Atlas station' })).statusCode, 201);
+    // Moderators see the answer in the queue.
+    const queued = ((await as('moderator', 'GET', '/api/member/reports?limit=200')).json().items as QuestionReport[]).find((item) => item.id === created.id)!;
+    assert.equal(queued.answer, 'Atlas Interface');
+
+    // The answer goes with its reason, of a typed question, and only there.
+    assert.deepEqual(codes(await post('other', typed.id, { reason: 'answer_should_count', note: '' })), [['answer', 'required']]);
+    assert.deepEqual(codes(await post('other', typed.id, { reason: 'answer_should_count', note: '', answer: '   ' })), [['answer', 'required']]);
+    assert.deepEqual(codes(await post('other', typed.id, { reason: 'answer_should_count', note: '', answer: 'x'.repeat(201) })), [['answer', 'too_long']]);
+    assert.deepEqual(codes(await post('other', typed.id, { reason: 'typo', note: '', answer: 'Atlas' })), [['answer', 'not_allowed']]);
+    const choice = await seed();
+    assert.deepEqual(codes(await post('other', choice.id, { reason: 'answer_should_count', note: '', answer: 'Jupiter' })), [['reason', 'not_allowed']]);
+    // Every other reason still works without an answer, and gets none.
+    const plain = (await post('other', choice.id, { reason: 'typo', note: '' })).json().report as QuestionReport;
+    assert.equal(plain.answer, '');
+
+    // The audit entry says that there was an answer, never what it was (LOG-9).
+    const entry = context.logs.listAudit({}, null, 500).find((item) => item.targetId === created.id)!;
+    assert.deepEqual(entry.details, { questionId: typed.id, reason: 'answer_should_count', note: false, answer: true });
+    assert.doesNotMatch(JSON.stringify(context.logs.listAudit({}, null, 500)), /Atlas Interface/);
+  });
+
   it('audits reports by question and reason, never the notes (LOG-14)', async () => {
     const question = await seed();
     const created = (await report('other', question.id, 'other', 'Secret detail 12345')).json().report as QuestionReport;
@@ -159,7 +195,7 @@ describe('question reports', () => {
     const entries = context.logs.listAudit({}, null, 500).filter((entry) => entry.targetId === created.id);
     assert.deepEqual(entries.map((entry) => entry.action).sort(), ['dismissReport', 'reportQuestion']);
     const made = entries.find((entry) => entry.action === 'reportQuestion')!;
-    assert.deepEqual(made.details, { questionId: question.id, reason: 'other', note: true });
+    assert.deepEqual(made.details, { questionId: question.id, reason: 'other', note: true, answer: false });
     assert.equal(made.actorType, 'member');
     assert.doesNotMatch(JSON.stringify(entries), /Secret detail|Private reply/);
   });

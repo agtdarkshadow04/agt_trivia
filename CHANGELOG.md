@@ -36,6 +36,15 @@ All notable changes to AGT Galactic Trivia are documented in this file. The form
   player's language. A Numeric answer is typed with the player's own decimal separator (a comma in French, for
   example) or a point; a wrong answer shows the correct one and the range that counts, from the author's tolerance.
   Strings in every language.
+- **Short answer and Fill in the blank questions** (#102): members write them with a list of accepted answers and a
+  **Try an answer** box that shows whether an answer would count; players type the answer, in a text field or in the
+  blank inside the question. Answers are matched leniently: case, accents, apostrophe styles, punctuation, extra spaces
+  and a leading "the", "a" or "an" are ignored, numbers count as digits or words, and one typo is allowed from 6
+  letters and two from 10 (never on numbers or shorter answers). A right answer with a typo says which answer it
+  counted as. In practice quizzes, the answer review and ranked runs, with strings in every language.
+- New report reason **My answer should have counted** (`answer_should_count`) for Short answer and Fill in the blank
+  questions: the report carries the answer the member typed (`answer`), and Moderators see it in the report queue
+  (#102). It is the only place a typed answer is kept.
 
 - `GET /api/settings/public` returns `iam: { signIn }`, the AGT sign-in flag of AGT Web Application Specification
   7.0.0 (IAM-1).
@@ -44,6 +53,7 @@ All notable changes to AGT Galactic Trivia are documented in this file. The form
 
 ### Changed
 
+- A migration rebuilds the `question_reports` table for the new report reason, keeping every report (#102).
 - A migration gives every question a type (multiple choice for every existing question) and rebuilds the
   `question_choices` table with a side and pair key, keeping every choice and its ID (#100).
 - A practice check (`POST /api/quiz/check`) that names a choice the question does not have, or a choice twice, is

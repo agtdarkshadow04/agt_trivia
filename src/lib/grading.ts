@@ -1,3 +1,4 @@
+import { matchingAnswer } from './answerMatching.js';
 import { isCorrectSelection } from './quiz.js';
 import type { CorrectAnswer, PlayerAnswer, QuestionType } from './questionTypes.js';
 
@@ -23,14 +24,6 @@ export interface GradableQuestion {
   /** A Matching question's right-hand items; empty otherwise. */
   matches: readonly GradableChoice[];
   numeric: { answer: number; tolerance: number } | null;
-}
-
-/**
- * A typed answer as it is compared (#102 adds its matching rules): Unicode
- * compatibility forms folded, accents and case ignored, spaces collapsed.
- */
-export function normalizeTypedAnswer(text: string) {
-  return text.normalize('NFKD').replace(/\p{M}/gu, '').toLowerCase().replace(/\s+/g, ' ').trim();
 }
 
 /** Whether `value` is within `tolerance` of `answer`, allowing for binary rounding (0.1 + 0.2). */
@@ -59,10 +52,8 @@ export function gradeAnswer(question: GradableQuestion, answer: PlayerAnswer): b
     case 'numeric':
       return question.numeric !== null && typeof answer.number === 'number' && numberMatches(answer.number, question.numeric.answer, question.numeric.tolerance);
     case 'short_answer':
-    case 'fill_blank': {
-      const given = normalizeTypedAnswer(answer.text ?? '');
-      return given !== '' && question.choices.some((accepted) => normalizeTypedAnswer(accepted.text) === given);
-    }
+    case 'fill_blank':
+      return matchingAnswer(answer.text ?? '', question.choices.map((accepted) => accepted.text)) !== null;
     case 'ordering': {
       const order = lower(answer.order);
       return order.length === question.choices.length && question.choices.every((item, index) => order[index] === item.id);

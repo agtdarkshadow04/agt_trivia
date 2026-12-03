@@ -9,7 +9,8 @@ import * as repo from './repository/reports.js';
 
 /**
  * Question reports (#46). Every signed-in member, any role, can report a
- * problem with an approved question: a reason and an optional note, at most
+ * problem with an approved question: a reason and an optional note (with
+ * "My answer should have counted", the answer they typed, #102), at most
  * one open report per member and question. Moderators list the reports and
  * resolve or dismiss them at a `version`. Never anonymous, so no ALTCHA (ALT-1).
  */
@@ -35,7 +36,7 @@ export class ReportService {
     const id = questionId.toLowerCase();
     const question = isUuidV4(id) ? getQuestion(this.db, id) : null;
     if (!question || question.status !== 'approved') throw new HttpError(404, 'not_found', 'The question does not exist.');
-    const problems = reportInputErrors(input);
+    const problems = reportInputErrors(input, question.type);
     if (problems.length) throw new HttpError(400, 'validation_failed', 'The report is not valid.', { fields: problems });
     if (repo.hasOpenReport(this.db, question.id, this.member.id)) {
       throw new HttpError(409, 'report_exists', 'You have already reported this question; a Moderator will look at it.');

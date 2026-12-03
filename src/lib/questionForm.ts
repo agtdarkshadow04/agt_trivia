@@ -23,6 +23,8 @@ export interface QuestionDraft {
   numericAnswer: string;
   numericTolerance: string;
   numericUnit: string;
+  /** Short answer and Fill in the blank (#102): the answers that count, as typed. */
+  acceptedAnswers: string[];
   authorCredit: string;
 }
 
@@ -30,7 +32,7 @@ export interface QuestionDraft {
 export function emptyDraft(categoryId = '', authorCredit = ''): QuestionDraft {
   return {
     categoryId, prompt: '', type: 'choice', choices: [{ text: '', isCorrect: true }, { text: '', isCorrect: false }],
-    isTrue: true, numericAnswer: '', numericTolerance: '', numericUnit: '', authorCredit,
+    isTrue: true, numericAnswer: '', numericTolerance: '', numericUnit: '', acceptedAnswers: [''], authorCredit,
   };
 }
 
@@ -45,6 +47,7 @@ export function draftFromQuestion(question: MemberQuestion, decimal: string): Qu
     numericAnswer: question.numeric ? numberInputText(question.numeric.answer, decimal) : '',
     numericTolerance: question.numeric?.tolerance ? numberInputText(question.numeric.tolerance, decimal) : '',
     numericUnit: question.numeric?.unit ?? '',
+    acceptedAnswers: question.acceptedAnswers.length ? [...question.acceptedAnswers] : empty.acceptedAnswers,
   };
 }
 
@@ -67,6 +70,9 @@ function typeFields(draft: QuestionDraft, decimal: string): Omit<QuestionInput, 
           unit: draft.numericUnit,
         },
       };
+    case 'short_answer':
+    case 'fill_blank':
+      return { type: draft.type, acceptedAnswers: [...draft.acceptedAnswers] };
     default:
       return { type: draft.type, choices: draft.choices.map(({ text, isCorrect }) => ({ text, isCorrect })) };
   }
@@ -105,6 +111,14 @@ export function canAddChoice(draft: QuestionDraft) {
 
 export function canRemoveChoice(draft: QuestionDraft) {
   return draft.choices.length > questionLimits.choices.min;
+}
+
+export function canAddAcceptedAnswer(draft: QuestionDraft) {
+  return draft.acceptedAnswers.length < questionLimits.acceptedAnswers.max;
+}
+
+export function canRemoveAcceptedAnswer(draft: QuestionDraft) {
+  return draft.acceptedAnswers.length > questionLimits.acceptedAnswers.min;
 }
 
 /** A, B, C, D: the letters players see before the answers. */

@@ -3,10 +3,9 @@ import type { MyRanked, RankedQuestion, RankedRun } from '../lib/api';
 import { ApiError } from '../lib/client';
 import { answerRankedQuestion, getMyRanked, nextRankedQuestion, startRankedRun } from '../lib/playerApi';
 import { RANKED_SCORING, secondsLeft } from '../lib/ranked';
-import { isChoiceType, SHORTCUT_COUNT, shortcutIndex, shortcutKeys } from '../lib/quizSession';
-import { parseNumberInput } from '../lib/numberInput';
+import { isChoiceType, SHORTCUT_COUNT, shortcutIndex, shortcutKeys, typedAnswer } from '../lib/quizSession';
 import type { PlayerAnswer } from '../lib/questionTypes';
-import { NumberAnswer, useChoiceText } from './AnswerParts';
+import { isTextType, QuestionPrompt, TypedAnswer, useChoiceText } from './AnswerParts';
 import { formatTranslation } from '../translations';
 import { useI18n } from './I18n';
 import { ArrowRightIcon, RefreshIcon, TimerIcon, TrophyIcon } from './Icons';
@@ -84,9 +83,8 @@ function RankedQuestionView({ run, question, receivedAt, onAnswer, onTimeout }: 
   const heading = useViewHeading(`ranked:${run.id}:${question.position}`);
   const [selected, setSelected] = useState<string[]>([]);
   const [typed, setTyped] = useState('');
-  // The answer to send, or null while there is none (#101: a Numeric question's number).
-  const typedNumber = parseNumberInput(typed, decimal);
-  const given: PlayerAnswer | null = choosing ? (selected.length ? { choiceIds: selected } : null) : typedNumber === null ? null : { number: typedNumber };
+  // The answer to send, or null while there is none: a Numeric question's number (#101), a typed text (#102).
+  const given: PlayerAnswer | null = choosing ? (selected.length ? { choiceIds: selected } : null) : typedAnswer(question.type, typed, decimal);
   const [sending, setSending] = useState(false);
   const [now, setNow] = useState(() => Date.now());
   const inputs = useRef<(HTMLInputElement | null)[]>([]);
@@ -162,10 +160,16 @@ function RankedQuestionView({ run, question, receivedAt, onAnswer, onTimeout }: 
       </div>
       {/* Announced once, near the end, not every second. */}
       <p className="sr-only" role="status">{left <= 5 && left > 0 ? formatTranslation(t.ranked.timeLow, { seconds: number(5) }) : ''}</p>
-      <p className="selection-hint" id={`${id}-hint`}>{!choosing ? t.quiz.typeNumber : question.multi ? t.quiz.selectAll : t.quiz.selectOne}</p>
-      <h1 className="question-prompt" id={`${id}-prompt`} ref={heading} tabIndex={-1} lang="en">{question.prompt}</h1>
-      <form onSubmit={onSubmit} noValidate>
-        {!choosing && <NumberAnswer value={typed} unit={question.unit} disabled={sending} onChange={setTyped} />}
+      <p className="selection-hint" id={`${id}-hint`}>{isTextType(question.type) ? (question.type === 'fill_blank' ? t.quiz.fillBlank : t.quiz.typeAnswer) : !choosing ? t.quiz.typeNumber : question.multi ? t.quiz.selectAll : t.quiz.selectOne}</p>
+      <QuestionPrompt
+        id={`${id}-prompt`}
+        type={question.type}
+        prompt={question.prompt}
+        headingRef={heading}
+        blank={{ value: typed, disabled: sending, formId: `${id}-form`, describedBy: `${id}-hint`, onChange: setTyped }}
+      />
+      <form id={`${id}-form`} onSubmit={onSubmit} noValidate>
+        <TypedAnswer type={question.type} value={typed} unit={question.unit} disabled={sending} onChange={setTyped} />
         {choosing && <fieldset className="answer-fieldset" aria-describedby={`${id}-hint`} disabled={sending}>
           <legend className="sr-only">{t.quiz.answers}</legend>
           <ol className="answer-list">
