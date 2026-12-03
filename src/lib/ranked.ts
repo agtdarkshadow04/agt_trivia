@@ -1,3 +1,4 @@
+import type { QuestionType } from './questionTypes.js';
 import { shuffle } from './quiz.js';
 
 /**
@@ -19,16 +20,37 @@ export const RANKED_SCORING = {
 } as const;
 
 /**
- * When an active run's time has run out (#99), in milliseconds since the
- * epoch: every question from the last one shown (or, before any, from the
- * start) gets its limit plus `graceMs`. A member who left by then could not
- * have scored on any of them, so the run is closed and counts.
+ * How much longer than `ranked.secondsPerQuestion` each question type gets in
+ * a ranked run (#105): typing a number takes longer than choosing, and typing
+ * a word or arranging items longer still.
  */
-export function runTimeUp(run: { startedAt: string; secondsPerQuestion: number; questionCount: number }, lastShown: { position: number; servedAt: string } | null) {
-  const step = run.secondsPerQuestion * 1000 + RANKED_SCORING.graceMs;
-  return lastShown
-    ? Date.parse(lastShown.servedAt) + (run.questionCount - lastShown.position) * step
-    : Date.parse(run.startedAt) + run.questionCount * step;
+export const RANKED_TIME_FACTORS: Record<QuestionType, number> = {
+  choice: 1,
+  true_false: 1,
+  numeric: 1.5,
+  short_answer: 2,
+  fill_blank: 2,
+  ordering: 2,
+  matching: 2,
+};
+
+/** A question's time limit in a ranked run (#105), in milliseconds: the run's base seconds times its type's factor. */
+export function questionLimitMs(type: QuestionType, secondsPerQuestion: number) {
+  return Math.round(secondsPerQuestion * RANKED_TIME_FACTORS[type] * 1000);
+}
+
+/**
+ * When an active run's time has run out (#99), in milliseconds since the
+ * epoch: the last question shown (or, before any, the start), then each
+ * question still to come, gets its own limit (#105) plus `graceMs`. A question
+ * that will be left out (`null`: unapproved or deleted) takes no time. A
+ * member who left by then could not have scored on any of them, so the run is
+ * closed and counts.
+ */
+export function runTimeUp(startedAt: string, lastShown: { servedAt: string; limitMs: number } | null, laterLimitsMs: readonly (number | null)[]) {
+  const step = (limitMs: number | null) => (limitMs === null ? 0 : limitMs + RANKED_SCORING.graceMs);
+  const from = lastShown ? Date.parse(lastShown.servedAt) + step(lastShown.limitMs) : Date.parse(startedAt);
+  return laterLimitsMs.reduce<number>((end, limitMs) => end + step(limitMs), from);
 }
 
 /** Whether an answer `elapsedMs` after its question was shown is too late for a `limitMs` limit. */

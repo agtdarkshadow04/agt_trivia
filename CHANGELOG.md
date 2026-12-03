@@ -55,6 +55,12 @@ All notable changes to AGT Galactic Trivia are documented in this file. The form
   choosing it for another item takes it from the first, which is announced to screen readers. A wrong answer says
   which items were matched right and what the others match, with the correct pairs. In practice quizzes, the answer
   review and ranked runs, with strings in every language. Every question type can now be written.
+- **Ranked time limits per question type** (#105): `ranked.secondsPerQuestion` is the base, and each question gets
+  it times its type's factor: multiple choice and True/False 1×, Numeric 1.5×, Short answer, Fill in the blank,
+  Ordering and Matching 2×. The speed bonus is worked out against each question's own limit, the run screen's
+  countdown uses it, and the Ranked page says how long each kind of question gets. The limit is stored when a
+  question is shown (migration `0016_ranked_answer_limits`), so a running run keeps it; ranked questions carry
+  `limitMs`.
 
 - `GET /api/settings/public` returns `iam: { signIn }`, the AGT sign-in flag of AGT Web Application Specification
   7.0.0 (IAM-1).

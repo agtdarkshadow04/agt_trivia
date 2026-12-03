@@ -4,7 +4,7 @@ import { gradeAnswer } from '../src/lib/grading.js';
 import type { PlayerAnswer, QuestionType } from '../src/lib/questionTypes.js';
 import { fieldError, type FieldError } from '../src/lib/errors.js';
 import { playerAnswerError } from '../src/lib/validation.js';
-import { answerPoints, drawSpread, isLate, RANKED_SCORING, runTimeUp, streakBonuses } from '../src/lib/ranked.js';
+import { answerPoints, drawSpread, isLate, questionLimitMs, RANKED_SCORING, runTimeUp, streakBonuses } from '../src/lib/ranked.js';
 import { settingValues, type AppContext } from './context.js';
 import { withDataWrite } from './dataWrite.js';
 import type { Database } from './db.js';
@@ -64,6 +64,8 @@ export interface RankedQuestionView {
   /** More than one answer is correct: players choose every correct one. */
   multi: boolean;
   servedAt: string;
+  /** This question's time limit in milliseconds: the run's base seconds times its type's factor (#105). */
+  limitMs: number;
   /** The time limit, from the server's clock. */
   deadline: string;
   /** Milliseconds left until the deadline when the server answered, for a timer that ignores the browser's clock. */
@@ -141,11 +143,21 @@ function endRun(db: Database, run: repo.Run, status: 'finished' | 'forfeited', n
   }, now);
 }
 
-/** Whether `run`'s time has run out at `now` (#99): see `runTimeUp()`. */
+/** A shown question's time limit (#105): the one stored when it was shown, or the run's base for one shown before. */
+function limitOf(run: repo.Run, answer: repo.RunAnswer) {
+  return answer.limitMs ?? run.secondsPerQuestion * 1000;
+}
+
+/** Whether `run`'s time has run out at `now` (#99): see `runTimeUp()`. Questions still to come get their type's limit (#105). */
 function timeIsUp(db: Database, run: repo.Run, now: Date) {
-  const shown = repo.runAnswers(db, run.id).filter((answer) => answer.servedAt !== null);
+  const answers = repo.runAnswers(db, run.id);
+  const shown = answers.filter((answer) => answer.servedAt !== null);
   const last = shown.length ? shown[shown.length - 1] : null;
-  return now.getTime() > runTimeUp(run, last && { position: last.position, servedAt: last.servedAt! });
+  const later = answers.filter((answer) => answer.status === 'pending').map((answer) => {
+    const question = answer.questionId ? getQuestion(db, answer.questionId) : null;
+    return question && question.status === 'approved' ? questionLimitMs(question.type, run.secondsPerQuestion) : null;
+  });
+  return now.getTime() > runTimeUp(run.startedAt, last && { servedAt: last.servedAt!, limitMs: limitOf(run, last) }, later);
 }
 
 /** The active runs whose time has run out at `now`: their members left (#99). Reads only. */
@@ -308,11 +320,10 @@ export class RankedService {
       this.end(run, 'finished');
       return { run: this.view(repo.getRun(this.db, run.id)!, settings['ranked.ratingRuns']), question: null };
     }
-    const limitMs = run.secondsPerQuestion * 1000;
     for (const answer of repo.runAnswers(this.db, run.id)) {
       if (answer.status !== 'pending' && answer.status !== 'served') continue;
       const now = this.now();
-      if (answer.status === 'served' && isLate(now.getTime() - Date.parse(answer.servedAt!), limitMs)) {
+      if (answer.status === 'served' && isLate(now.getTime() - Date.parse(answer.servedAt!), limitOf(run, answer))) {
         repo.closeAnswer(this.db, run.id, answer.position, { status: 'expired' }, now);
         continue;
       }
@@ -321,7 +332,9 @@ export class RankedService {
         repo.closeAnswer(this.db, run.id, answer.position, { status: 'left_out' }, now);
         continue;
       }
-      if (answer.status === 'pending') repo.markServed(this.db, run.id, answer.position, now);
+      // #105: the limit is fixed when the question is shown, so a later settings change leaves it alone.
+      const limitMs = answer.status === 'pending' ? questionLimitMs(question.type, run.secondsPerQuestion) : limitOf(run, answer);
+      if (answer.status === 'pending') repo.markServed(this.db, run.id, answer.position, limitMs, now);
       const servedAt = answer.servedAt ?? now.toISOString();
       const { type, prompt, choices, matches, unit, multiAnswer } = playableQuestion(question, this.random);
       return {
@@ -335,6 +348,7 @@ export class RankedService {
           unit,
           multi: multiAnswer,
           servedAt,
+          limitMs,
           deadline: new Date(Date.parse(servedAt) + limitMs).toISOString(),
           remainingMs: Math.max(0, Date.parse(servedAt) + limitMs - now.getTime()),
         },
@@ -364,7 +378,7 @@ export class RankedService {
     } else {
       const problem = playerAnswerError(question, given, true);
       if (problem) throw new HttpError(400, 'validation_failed', 'The answer is not valid.', { fields: [problem] });
-      const limitMs = run.secondsPerQuestion * 1000;
+      const limitMs = limitOf(run, current);
       const elapsed = now.getTime() - Date.parse(current.servedAt!);
       late = isLate(elapsed, limitMs);
       const correct = !late && gradeAnswer(question, given);

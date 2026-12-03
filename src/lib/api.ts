@@ -290,6 +290,8 @@ export interface RankedQuestion {
   unit: string;
   multi: boolean;
   servedAt: string;
+  /** This question's time limit in milliseconds (#105): the run's base seconds times its type's factor. */
+  limitMs: number;
   deadline: string;
   /** Milliseconds left when the server answered. */
   remainingMs: number;

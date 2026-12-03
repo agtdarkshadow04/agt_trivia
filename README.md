@@ -398,7 +398,10 @@ The server runs every ranked run:
   them, until the Admin leaves some out) and spread across them, so one large category cannot fill a run. A member
   is not shown a ranked question again within `ranked.cooldownDays` (14 by default); when too few unseen questions
   remain, Ranked mode says to come back later.
-- Questions come one at a time, with `ranked.secondsPerQuestion` (20 by default) to answer each, timed by the server.
+- Questions come one at a time, timed by the server. Each has `ranked.secondsPerQuestion` (20 by default) times its
+  type's factor to answer: multiple choice and True/False 1×, Numeric 1.5×, Short answer, Fill in the blank,
+  Ordering and Matching 2× (40 seconds by default), since typing and arranging take longer than choosing. The
+  countdown shows each question's own limit, and a question keeps the limit it had when it was shown.
   The first answer is final. A late or missing answer scores 0, and leaving a run partway, or starting another,
   forfeits it: it still counts. A run whose member never comes back ends on its own once the time of the question
   last shown and of every question after it has run out (each with the 2-second allowance), so leaving a bad run
@@ -406,7 +409,7 @@ The server runs every ranked run:
 - **Nothing says whether an answer was right**, during the run or after it, and the correct answers are never shown.
   At the end, the member sees only the totals: the score, how many were right, the average answer time and how
   their rating changed.
-- A correct answer scores 100 points plus up to 50 for speed, falling to 0 at the time limit; each correct answer in
+- A correct answer scores 100 points plus up to 50 for speed, falling to 0 at the question's own time limit; each correct answer in
   a row after the first adds 10, up to 50. A question unapproved or deleted during a run doesn't count.
 - A member's **rating** is the average score of their latest `ranked.ratingRuns` runs (10 by default). The board
   ranks members by rating, then accuracy, then who got there first, and lists members with fewer than 3 runs as

@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { answerPoints, drawSpread, isLate, RANKED_SCORING, runTimeUp, secondsLeft, streakBonuses } from './ranked.js';
+import { QUESTION_TYPES } from './questionTypes.js';
+import { answerPoints, drawSpread, isLate, questionLimitMs, RANKED_SCORING, RANKED_TIME_FACTORS, runTimeUp, secondsLeft, streakBonuses } from './ranked.js';
 
 /** A seeded random number generator, so draws are repeatable. */
 function seeded(seed: number) {
@@ -78,17 +79,41 @@ describe('the ranked timer (#66)', () => {
 });
 
 describe('when an abandoned run\'s time has run out (#99)', () => {
-  const run = { startedAt: '2031-01-01T00:00:00.000Z', secondsPerQuestion: 20, questionCount: 5 };
-  const start = Date.parse(run.startedAt);
+  const startedAt = '2031-01-01T00:00:00.000Z';
+  const start = Date.parse(startedAt);
   const step = 20_000 + RANKED_SCORING.graceMs;
+  const limits = [20_000, 20_000, 20_000, 20_000, 20_000];
 
   it('gives every question its limit and the allowance from the start before any is shown', () => {
-    assert.equal(runTimeUp(run, null), start + 5 * step);
+    assert.equal(runTimeUp(startedAt, null, limits), start + 5 * step);
   });
 
   it('counts from the last question shown, that question included', () => {
     const servedAt = '2031-01-01T00:05:00.000Z';
-    assert.equal(runTimeUp(run, { position: 0, servedAt }), Date.parse(servedAt) + 5 * step);
-    assert.equal(runTimeUp(run, { position: 4, servedAt }), Date.parse(servedAt) + step);
+    assert.equal(runTimeUp(startedAt, { servedAt, limitMs: 20_000 }, limits.slice(1)), Date.parse(servedAt) + 5 * step);
+    assert.equal(runTimeUp(startedAt, { servedAt, limitMs: 20_000 }, []), Date.parse(servedAt) + step);
+  });
+
+  it('gives each question its own limit, and none to a question that will be left out (#105)', () => {
+    const servedAt = '2031-01-01T00:05:00.000Z';
+    assert.equal(runTimeUp(startedAt, { servedAt, limitMs: 40_000 }, [30_000, null]), Date.parse(servedAt) + 70_000 + 2 * RANKED_SCORING.graceMs);
+  });
+});
+
+describe('time limits per question type (#105)', () => {
+  it('gives typed and arranged answers longer than choosing', () => {
+    assert.equal(questionLimitMs('choice', 20), 20_000);
+    assert.equal(questionLimitMs('true_false', 20), 20_000);
+    assert.equal(questionLimitMs('numeric', 20), 30_000);
+    for (const type of ['short_answer', 'fill_blank', 'ordering', 'matching'] as const) assert.equal(questionLimitMs(type, 20), 40_000);
+    assert.equal(questionLimitMs('numeric', 7), 10_500);
+    for (const type of QUESTION_TYPES) assert.ok(RANKED_TIME_FACTORS[type] >= 1, type);
+  });
+
+  it('works the speed bonus out against the question\'s own limit', () => {
+    // Half of a 40-second limit earns half the bonus, as half of a 20-second one does.
+    assert.equal(answerPoints(true, 20_000, questionLimitMs('ordering', 20)), answerPoints(true, 10_000, questionLimitMs('choice', 20)));
+    assert.equal(isLate(41_000, questionLimitMs('matching', 20)), false);
+    assert.equal(isLate(41_000, questionLimitMs('choice', 20)), true);
   });
 });
