@@ -81,6 +81,14 @@ export function ArrowRightIcon(props: IconProps) {
   return <Icon name="arrow-right" {...props}><path d="M5 12h14" /><path d="m12 5 7 7-7 7" /></Icon>;
 }
 
+export function ArrowUpIcon(props: IconProps) {
+  return <Icon name="arrow-up" {...props}><path d="m5 12 7-7 7 7" /><path d="M12 19V5" /></Icon>;
+}
+
+export function ArrowDownIcon(props: IconProps) {
+  return <Icon name="arrow-down" {...props}><path d="M12 5v14" /><path d="m19 12-7 7-7-7" /></Icon>;
+}
+
 export function CheckCircleIcon(props: IconProps) {
   return <Icon name="circle-check" {...props}><circle cx="12" cy="12" r="10" /><path d="m9 12 2 2 4-4" /></Icon>;
 }

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import type { MemberQuestion } from './api.js';
 import { allowedQuestionActions, questionPermission, statusAfterEdit, defaultCredit } from './questionRules.js';
-import { canAddAcceptedAnswer, canAddChoice, canRemoveAcceptedAnswer, canRemoveChoice, choiceLetter, draftBody, draftErrors, draftFromQuestion, emptyDraft } from './questionForm.js';
+import { canAddAcceptedAnswer, canAddChoice, canAddItem, canRemoveAcceptedAnswer, canRemoveChoice, canRemoveItem, choiceLetter, draftBody, draftErrors, draftFromQuestion, emptyDraft } from './questionForm.js';
 
 describe('the question form (#19)', () => {
   it('starts with two answers, the first correct, and checks the draft like the server', () => {
@@ -27,7 +27,7 @@ describe('the question form (#19)', () => {
   });
 
   it('reads a question back into a draft', () => {
-    const question = { categoryId: 'c', prompt: 'P', type: 'choice', choices: [{ id: 'x', text: 'A', isCorrect: true }], isTrue: null, numeric: null, acceptedAnswers: [], authorCredit: null } as unknown as MemberQuestion;
+    const question = { categoryId: 'c', prompt: 'P', type: 'choice', choices: [{ id: 'x', text: 'A', isCorrect: true }], isTrue: null, numeric: null, acceptedAnswers: [], items: [], authorCredit: null } as unknown as MemberQuestion;
     assert.deepEqual(draftFromQuestion(question, '.'), { ...emptyDraft('c'), prompt: 'P', choices: [{ text: 'A', isCorrect: true }] });
   });
 });
@@ -56,7 +56,7 @@ describe('True/False and Numeric in the question form (#101)', () => {
   });
 
   it('reads each type back into a draft, numbers in the reader\'s notation', () => {
-    const question = (fields: object) => ({ categoryId: 'c', prompt: 'P', choices: [], isTrue: null, numeric: null, acceptedAnswers: [], authorCredit: 'Ada', ...fields }) as unknown as MemberQuestion;
+    const question = (fields: object) => ({ categoryId: 'c', prompt: 'P', choices: [], isTrue: null, numeric: null, acceptedAnswers: [], items: [], authorCredit: 'Ada', ...fields }) as unknown as MemberQuestion;
     assert.deepEqual(draftFromQuestion(question({ type: 'true_false', isTrue: false }), '.'), { ...emptyDraft('c', 'Ada'), prompt: 'P', type: 'true_false', isTrue: false });
     assert.deepEqual(draftFromQuestion(question({ type: 'numeric', numeric: { answer: 9.8, tolerance: 0, unit: 'm' } }), ','), {
       ...emptyDraft('c', 'Ada'), prompt: 'P', type: 'numeric', numericAnswer: '9,8', numericTolerance: '', numericUnit: 'm',
@@ -90,7 +90,7 @@ describe('Short answer and Fill in the blank in the question form (#102)', () =>
   });
 
   it('reads the accepted answers back into a draft', () => {
-    const question = { categoryId: 'c', prompt: 'P', type: 'short_answer', choices: [], isTrue: null, numeric: null, acceptedAnswers: ['Atlas', 'The Atlas'], authorCredit: null } as unknown as MemberQuestion;
+    const question = { categoryId: 'c', prompt: 'P', type: 'short_answer', choices: [], isTrue: null, numeric: null, acceptedAnswers: ['Atlas', 'The Atlas'], items: [], authorCredit: null } as unknown as MemberQuestion;
     assert.deepEqual(draftFromQuestion(question, '.'), { ...emptyDraft('c'), prompt: 'P', type: 'short_answer', acceptedAnswers: ['Atlas', 'The Atlas'] });
   });
 });
@@ -121,5 +121,39 @@ describe('who may do what with a question (#19)', () => {
     assert.equal(statusAfterEdit('approved'), 'approved');
     assert.equal(defaultCredit('  Ada  ', 64), 'Ada');
     assert.equal(defaultCredit('é'.repeat(70), 64), 'é'.repeat(64));
+  });
+});
+
+describe('Ordering in the question form (#103)', () => {
+  const base = { ...emptyDraft('c'), prompt: 'Which came first?' };
+
+  it('starts with three empty items and sends only the items', () => {
+    assert.deepEqual(emptyDraft().items, ['', '', '']);
+    assert.deepEqual(draftBody({ ...base, type: 'ordering', items: ['One', 'Two', 'Three'] }, false, '.'), {
+      categoryId: 'c', prompt: 'Which came first?', type: 'ordering', items: ['One', 'Two', 'Three'],
+    });
+  });
+
+  it('checks the items with the server\'s rules', () => {
+    assert.deepEqual(draftErrors({ ...base, type: 'ordering', items: ['One', 'Two', 'Three'] }, false, '.'), []);
+    assert.deepEqual(draftErrors({ ...base, type: 'ordering' }, false, '.').map((error) => [error.field, error.code]), [
+      ['items.0', 'required'], ['items.1', 'required'], ['items.2', 'required'],
+    ]);
+    assert.deepEqual(draftErrors({ ...base, type: 'ordering', items: ['One', 'one', 'Three'] }, false, '.').map((error) => [error.field, error.code]), [['items.1', 'duplicate']]);
+  });
+
+  it('adds items up to six and removes them down to three', () => {
+    assert.equal(canRemoveItem(base), false);
+    assert.equal(canAddItem(base), true);
+    const six = { ...base, items: ['1', '2', '3', '4', '5', '6'] };
+    assert.equal(canAddItem(six), false);
+    assert.equal(canRemoveItem(six), true);
+  });
+
+  it('reads the items back into a draft, in the right order', () => {
+    const question = { categoryId: 'c', prompt: 'P', type: 'ordering', choices: [], isTrue: null, numeric: null, acceptedAnswers: [], items: ['A', 'B', 'C', 'D'], authorCredit: null } as unknown as MemberQuestion;
+    const draft = draftFromQuestion(question, '.');
+    assert.equal(draft.type, 'ordering');
+    assert.deepEqual(draft.items, ['A', 'B', 'C', 'D']);
   });
 });

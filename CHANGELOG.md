@@ -45,6 +45,11 @@ All notable changes to AGT Galactic Trivia are documented in this file. The form
 - New report reason **My answer should have counted** (`answer_should_count`) for Short answer and Fill in the blank
   questions: the report carries the answer the member typed (`answer`), and Moderators see it in the report queue
   (#102). It is the only place a typed answer is kept.
+- **Ordering questions** (#103): members write 3 to 6 items in the right order, moving them with Move up and Move
+  down; players get them shuffled (never already in order) and put them in order with Move up and Move down buttons on
+  each item, or by dragging. Each move is announced to screen readers, and the whole question works with the keyboard
+  alone. A wrong order says which items were in the right place and where the others belong, with the correct order.
+  In practice quizzes, the answer review and ranked runs, with strings in every language.
 
 - `GET /api/settings/public` returns `iam: { signIn }`, the AGT sign-in flag of AGT Web Application Specification
   7.0.0 (IAM-1).

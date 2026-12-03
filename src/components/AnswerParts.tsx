@@ -1,10 +1,11 @@
-import type { Ref } from 'react';
+import { type DragEvent, type Ref, useEffect, useRef, useState } from 'react';
 import { matchingAnswer, normalizeTypedAnswer } from '../lib/answerMatching';
 import { acceptedRange, parseNumberInput } from '../lib/numberInput';
 import type { QuestionType } from '../lib/questionTypes';
 import { questionLimits, splitBlank } from '../lib/validation';
 import { formatTranslation } from '../translations';
 import { TextField } from './Field';
+import { ArrowDownIcon, ArrowUpIcon, CheckCircleIcon, XCircleIcon } from './Icons';
 import { useI18n } from './I18n';
 
 /**
@@ -183,5 +184,113 @@ export function BlankedPrompt({ prompt, filled }: { prompt: string; filled?: str
         : <span className="blank-gap"><span className="sr-only">{t.quiz.blankLabel}</span></span>}
       {parts.after}
     </>
+  );
+}
+
+/** An Ordering item's place once the answer is locked (#103). */
+export type ItemPlacement = { right: boolean; position: number } | null;
+
+/**
+ * The answer of an Ordering question (#103): the items in the player's order,
+ * each with Move up and Move down buttons, so no dragging is needed (A11Y);
+ * dragging with a mouse is an extra. Every move is announced in a live region,
+ * and focus stays with the moved item. Once locked, each item says whether it
+ * is in its right place, or where it belongs.
+ */
+export function OrderAnswer({ items, order, disabled, placement, describedBy, onMove }: {
+  items: readonly { id: string; text: string }[];
+  order: readonly string[];
+  disabled: boolean;
+  placement?(itemId: string): ItemPlacement;
+  describedBy?: string;
+  onMove(itemId: string, to: number): void;
+}) {
+  const { t, number } = useI18n();
+  const [announcement, setAnnouncement] = useState('');
+  const [dragged, setDragged] = useState<string | null>(null);
+  const buttons = useRef(new Map<string, HTMLButtonElement | null>());
+  const focusAfterMove = useRef<{ id: string; direction: 'up' | 'down' } | null>(null);
+  const textOf = (id: string) => items.find((item) => item.id === id)?.text ?? '';
+
+  // A move keeps focus on the moved item's button; at the top or bottom, where that button is disabled, on the other one.
+  useEffect(() => {
+    const pending = focusAfterMove.current;
+    if (!pending) return;
+    focusAfterMove.current = null;
+    const index = order.indexOf(pending.id);
+    const blocked = pending.direction === 'up' ? index === 0 : index === order.length - 1;
+    const direction = blocked ? (pending.direction === 'up' ? 'down' : 'up') : pending.direction;
+    buttons.current.get(`${pending.id}:${direction}`)?.focus();
+  }, [order]);
+
+  function move(id: string, to: number, direction?: 'up' | 'down') {
+    if (disabled || to < 0 || to >= order.length) return;
+    if (direction) focusAfterMove.current = { id, direction };
+    onMove(id, to);
+    setAnnouncement(formatTranslation(t.quiz.itemMoved, { item: textOf(id), position: number(to + 1), total: number(order.length) }));
+  }
+
+  function onDrop(event: DragEvent, to: number) {
+    event.preventDefault();
+    if (dragged) move(dragged, to);
+    setDragged(null);
+  }
+
+  return (
+    <div className="order-answer">
+      <ol className="order-list" aria-label={t.quiz.orderLabel} aria-describedby={describedBy}>
+        {order.map((id, index) => {
+          const text = textOf(id);
+          const place = placement?.(id) ?? null;
+          return (
+            <li
+              key={id}
+              className={`order-item${place ? (place.right ? ' answer-correct' : ' answer-wrong') : ''}${dragged === id ? ' order-item-dragged' : ''}`}
+              draggable={!disabled}
+              onDragStart={(event) => { setDragged(id); event.dataTransfer.effectAllowed = 'move'; }}
+              onDragEnd={() => setDragged(null)}
+              onDragOver={(event) => { if (dragged) event.preventDefault(); }}
+              onDrop={(event) => onDrop(event, index)}
+            >
+              <span className="answer-marker" aria-hidden="true">{number(index + 1)}</span>
+              <span className="order-item-text" lang="en">{text}</span>
+              {place && (
+                <span className={`answer-state ${place.right ? 'answer-state-correct' : 'answer-state-wrong'}`}>
+                  {place.right ? <CheckCircleIcon /> : <XCircleIcon />}
+                  {place.right ? t.quiz.rightPlace : formatTranslation(t.quiz.belongsAt, { position: number(place.position + 1) })}
+                </span>
+              )}
+              {!disabled && (
+                <span className="order-item-actions">
+                  <button
+                    ref={(element) => { buttons.current.set(`${id}:up`, element); }}
+                    className="button button-secondary button-icon"
+                    type="button"
+                    aria-label={formatTranslation(t.quiz.moveUp, { item: text })}
+                    title={formatTranslation(t.quiz.moveUp, { item: text })}
+                    disabled={index === 0}
+                    onClick={() => move(id, index - 1, 'up')}
+                  >
+                    <ArrowUpIcon />
+                  </button>
+                  <button
+                    ref={(element) => { buttons.current.set(`${id}:down`, element); }}
+                    className="button button-secondary button-icon"
+                    type="button"
+                    aria-label={formatTranslation(t.quiz.moveDown, { item: text })}
+                    title={formatTranslation(t.quiz.moveDown, { item: text })}
+                    disabled={index === order.length - 1}
+                    onClick={() => move(id, index + 1, 'down')}
+                  >
+                    <ArrowDownIcon />
+                  </button>
+                </span>
+              )}
+            </li>
+          );
+        })}
+      </ol>
+      <p className="sr-only" role="status" aria-live="polite">{announcement}</p>
+    </div>
   );
 }

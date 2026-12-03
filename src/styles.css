@@ -264,6 +264,15 @@ img { max-width: 100%; }
 .blank-input:disabled { opacity: 1; color: var(--text); }
 .blank-gap { display: inline-block; width: 6ch; max-width: 100%; margin: 0 0.25em; border-bottom: 2px solid currentColor; vertical-align: baseline; }
 .blank-filled { margin: 0 0.15em; padding: 0 0.25em; border-radius: var(--radius-sm); color: inherit; background: var(--surface-raised); }
+.order-list { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0.75rem; margin: 0; padding: 0; list-style: none; }
+.order-item { display: flex; flex-wrap: wrap; align-items: center; gap: 0.75rem; padding: 0.75rem 1rem; border: 1px solid var(--line); border-radius: var(--radius-sm); color: var(--text); background: var(--surface-raised); }
+.order-item[draggable="true"] { cursor: grab; }
+.order-item-dragged { opacity: 0.6; border-style: dashed; }
+.order-item.answer-correct { border-color: #5ee08a; }
+.order-item.answer-wrong { border-color: var(--agt-red); }
+.order-item-text { flex: 1 1 10rem; min-width: 0; overflow-wrap: anywhere; }
+.order-item .answer-state { flex-basis: 100%; }
+.order-item-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 0.5rem; margin-left: auto; }
 .answer-try { display: grid; gap: 0.5rem; margin-top: 1rem; padding-top: 1rem; border-top: 1px solid var(--line); }
 .answer-try-result { margin: 0; min-height: 1.5rem; overflow-wrap: anywhere; }
 .preview-number, .question-card-number { display: flex; align-items: center; gap: 0.5rem; margin: 0; overflow-wrap: anywhere; }

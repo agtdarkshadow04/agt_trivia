@@ -204,7 +204,8 @@ describe('question types (#100)', () => {
     assert.deepEqual(codes(questionErrors({ ...base, type: 'choice', choices: [{ text: 'A', isCorrect: true }, { text: 'B', isCorrect: false }] })), []);
     assert.deepEqual(codes(questionErrors({ ...base, type: 'true_false', isTrue: true })), [], 'True/False opened in #101');
     assert.deepEqual(codes(questionErrors({ ...base, type: 'numeric', numeric: { answer: 1, tolerance: 0, unit: '' } })), [], 'Numeric opened in #101');
-    assert.deepEqual(codes(questionErrors({ ...base, type: 'ordering', items: ['A', 'B', 'C'] })), ['type:not_allowed']);
+    assert.deepEqual(codes(questionErrors({ ...base, type: 'ordering', items: ['A', 'B', 'C'] })), [], 'Ordering opened in #103');
+    assert.deepEqual(codes(questionErrors({ ...base, type: 'matching', pairs: [{ left: 'A', right: '1' }, { left: 'B', right: '2' }, { left: 'C', right: '3' }] })), ['type:not_allowed']);
   });
 
   it('refuses the fields of another type', () => {

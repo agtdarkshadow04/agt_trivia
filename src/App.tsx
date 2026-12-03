@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import type { CategoryStats, MemberSession, PublicCategory, PublicQuiz, PublicSettings, QuizLength } from './lib/api';
 import { checkAnswer, getMemberSession, getMemberStats, getPublicSettings, getQuestionCounts, getQuiz, listCategories } from './lib/playerApi';
 import { canAuthor } from './lib/questionRules';
-import { answerOf, choose, currentQuestion, isFinished, isInProgress, lockAnswer, nextQuestion, startSession, typeAnswer, type QuizSession } from './lib/quizSession';
+import { answerOf, choose, currentQuestion, isFinished, isInProgress, lockAnswer, moveItem, nextQuestion, startSession, typeAnswer, type QuizSession } from './lib/quizSession';
 import { categoryParam, findCategory, pageParam, searchForPage, searchWithCategory, type Page } from './lib/routes';
 import { COMMON_TRANSLATIONS, formatTranslation } from './translations';
 import { CategoryList } from './components/CategoryList';
@@ -284,6 +284,7 @@ export function App() {
           reportable={Boolean(member)}
           onChoose={(choiceId, checked) => update((session) => choose(session, choiceId, checked))}
           onType={(text) => update((session) => typeAnswer(session, text))}
+          onMove={(itemId, to) => update((session) => moveItem(session, itemId, to))}
           onLock={() => lockCurrent(play.quiz.attempt.id, play.quiz.attempt.token, play.session)}
           onNext={() => update(nextQuestion)}
         />
