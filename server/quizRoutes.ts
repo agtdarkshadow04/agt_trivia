@@ -102,7 +102,8 @@ export function checkAnswer(context: AppContext, body: { attemptToken: string; q
   // #100: an answer in another type's field, or with a choice the question does not have twice, is a wrong request.
   const problem = playerAnswerError(question, body.answer, false);
   if (problem) throw new HttpError(400, 'validation_failed', 'The answer is not valid.', { fields: [{ ...problem, field: `answer.${problem.field}` }] });
-  return { questionId: question.id, correct: gradeAnswer(question, body.answer), ...correctAnswer(question) };
+  // #106: the explanation only comes with the check, so it cannot give the answer away early.
+  return { questionId: question.id, correct: gradeAnswer(question, body.answer), ...correctAnswer(question), explanation: question.explanation, sourceUrl: question.sourceUrl };
 }
 
 export const quizRoutes: readonly RouteDefinition[] = [
