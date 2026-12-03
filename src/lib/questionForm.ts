@@ -1,47 +1,102 @@
 import type { MemberQuestion, QuestionBody } from './api.js';
 import { fieldError, type FieldError } from './errors.js';
-import { questionErrors, questionLimits } from './validation.js';
+import { numberInputText, parseNumberInput } from './numberInput.js';
+import type { QuestionType } from './questionTypes.js';
+import { errorsOf, questionErrors, questionLimits, type QuestionInput } from './validation.js';
 
 /**
  * The question form's state (#19): what the member typed, turned into the
- * request body and checked with the server's own validators (FE-6).
+ * request body and checked with the server's own validators (FE-6). The form
+ * keeps every type's fields while the author switches types (#101); only the
+ * chosen type's are sent. Numbers stay as typed, in the reader's notation
+ * (`decimal`, I18N-5), until they are sent.
  */
 
 export interface QuestionDraft {
   categoryId: string;
   prompt: string;
+  type: QuestionType;
   choices: { text: string; isCorrect: boolean }[];
+  /** True/False: whether the statement is true. */
+  isTrue: boolean;
+  /** Numeric: the answer and tolerance as typed, and the unit. */
+  numericAnswer: string;
+  numericTolerance: string;
+  numericUnit: string;
   authorCredit: string;
 }
 
-/** A new question: no category yet, two empty answers, the first one correct. */
+/** A new question: no category yet, multiple choice with two empty answers, the first one correct. */
 export function emptyDraft(categoryId = '', authorCredit = ''): QuestionDraft {
-  return { categoryId, prompt: '', choices: [{ text: '', isCorrect: true }, { text: '', isCorrect: false }], authorCredit };
+  return {
+    categoryId, prompt: '', type: 'choice', choices: [{ text: '', isCorrect: true }, { text: '', isCorrect: false }],
+    isTrue: true, numericAnswer: '', numericTolerance: '', numericUnit: '', authorCredit,
+  };
 }
 
-export function draftFromQuestion(question: MemberQuestion): QuestionDraft {
+export function draftFromQuestion(question: MemberQuestion, decimal: string): QuestionDraft {
+  const empty = emptyDraft(question.categoryId, question.authorCredit ?? '');
   return {
-    categoryId: question.categoryId,
+    ...empty,
     prompt: question.prompt,
-    choices: question.choices.map(({ text, isCorrect }) => ({ text, isCorrect })),
-    authorCredit: question.authorCredit ?? '',
+    type: question.type,
+    choices: question.type === 'choice' ? question.choices.map(({ text, isCorrect }) => ({ text, isCorrect })) : empty.choices,
+    isTrue: question.isTrue ?? true,
+    numericAnswer: question.numeric ? numberInputText(question.numeric.answer, decimal) : '',
+    numericTolerance: question.numeric?.tolerance ? numberInputText(question.numeric.tolerance, decimal) : '',
+    numericUnit: question.numeric?.unit ?? '',
   };
+}
+
+/** A typed number: empty is `fallback` (NaN: required), anything else must be a number. */
+function typedNumber(text: string, decimal: string, fallback: number) {
+  return text.trim() ? parseNumberInput(text, decimal) ?? Number.NaN : fallback;
+}
+
+/** The fields of the chosen type, as the server takes them. */
+function typeFields(draft: QuestionDraft, decimal: string): Omit<QuestionInput, 'prompt' | 'authorCredit'> {
+  switch (draft.type) {
+    case 'true_false':
+      return { type: 'true_false', isTrue: draft.isTrue };
+    case 'numeric':
+      return {
+        type: 'numeric',
+        numeric: {
+          answer: typedNumber(draft.numericAnswer, decimal, Number.NaN),
+          tolerance: typedNumber(draft.numericTolerance, decimal, 0),
+          unit: draft.numericUnit,
+        },
+      };
+    default:
+      return { type: draft.type, choices: draft.choices.map(({ text, isCorrect }) => ({ text, isCorrect })) };
+  }
 }
 
 /** The request body; the credit only when the member may change it (Moderators). */
-export function draftBody(draft: QuestionDraft, withCredit: boolean): QuestionBody {
+export function draftBody(draft: QuestionDraft, withCredit: boolean, decimal: string): QuestionBody {
   return {
     categoryId: draft.categoryId,
     prompt: draft.prompt,
-    choices: draft.choices.map(({ text, isCorrect }) => ({ text, isCorrect })),
+    ...typeFields(draft, decimal),
     ...(withCredit ? { authorCredit: draft.authorCredit } : {}),
-  };
+  } as QuestionBody;
 }
 
-/** The field errors the server would answer with, so the form shows them before sending. */
-export function draftErrors(draft: QuestionDraft, withCredit: boolean): FieldError[] {
-  const errors = questionErrors({ prompt: draft.prompt, choices: draft.choices, authorCredit: withCredit ? draft.authorCredit : null });
-  return draft.categoryId ? errors : [fieldError('categoryId', 'required', 'Choose a category.'), ...errors];
+/**
+ * The field errors the server would answer with, so the form shows them before
+ * sending; a number that cannot be read is `invalid_format` rather than the
+ * server's `required`.
+ */
+export function draftErrors(draft: QuestionDraft, withCredit: boolean, decimal: string): FieldError[] {
+  const unreadable = (field: string, text: string) => (text.trim() && parseNumberInput(text, decimal) === null
+    ? fieldError(field, 'invalid_format', 'Type a number.')
+    : null);
+  const typed = draft.type === 'numeric'
+    ? errorsOf(unreadable('numeric.answer', draft.numericAnswer), unreadable('numeric.tolerance', draft.numericTolerance))
+    : [];
+  const errors = questionErrors({ prompt: draft.prompt, ...typeFields(draft, decimal), authorCredit: withCredit ? draft.authorCredit : null })
+    .filter((error) => !typed.some((problem) => problem.field === error.field));
+  return [...(draft.categoryId ? [] : [fieldError('categoryId', 'required', 'Choose a category.')]), ...typed, ...errors];
 }
 
 export function canAddChoice(draft: QuestionDraft) {

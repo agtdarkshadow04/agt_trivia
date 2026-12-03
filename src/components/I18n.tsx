@@ -1,6 +1,7 @@
 import { createContext, type ReactNode, useContext, useEffect, useMemo, useState } from 'react';
 import { errorText } from '../lib/errors';
-import { formatDate, formatDateTime, formatNumber, formatPercent } from '../lib/format';
+import { formatDate, formatDateTime, formatExactNumber, formatNumber, formatPercent } from '../lib/format';
+import { decimalSeparator } from '../lib/numberInput';
 import { preferencesChangedEvent, readPreferences, writePreference, type Preferences } from '../lib/preferences';
 import { getTranslations, localeTag, type Locale, type Translations } from '../translations';
 
@@ -19,6 +20,10 @@ export interface I18nValue {
   dateTime(value: string | Date): string;
   date(value: string | Date): string;
   number(value: number): string;
+  /** A number with all its decimals, e.g. a Numeric question's answer (#101). */
+  exactNumber(value: number): string;
+  /** The decimal separator players and authors type (I18N-5, #101). */
+  decimal: string;
   /** A whole percentage, `percent` from 0 to 100. */
   percent(percent: number): string;
   /** The reader's text for any error (I18N-6). */
@@ -37,6 +42,8 @@ function i18nValue(preferences: Preferences): I18nValue {
     dateTime: (value) => formatDateTime(value, options),
     date: (value) => formatDate(value, options),
     number: (value) => formatNumber(value, options),
+    exactNumber: (value) => formatExactNumber(value, options),
+    decimal: decimalSeparator(tag),
     percent: (value) => formatPercent(value, options),
     error: (cause) => errorText(cause, t),
   };

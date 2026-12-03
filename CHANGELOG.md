@@ -31,6 +31,11 @@ All notable changes to AGT Galactic Trivia are documented in this file. The form
   form and play screen (#101–#104). Quiz and ranked questions carry `type`, `matches` and `unit`; a check returns
   `correctOrder`, `correctPairs`, `correctNumber`, `tolerance` and `acceptedAnswers` as well; member questions carry
   `type`, `isTrue`, `numeric`, `acceptedAnswers`, `items` and `pairs`. See *Question types* in `docs/API.md`.
+- **True/False and Numeric questions** (#101): members write them in the question form, with a type picker and a
+  preview, and play them in practice quizzes, the answer review and ranked runs. True and False are shown in the
+  player's language. A Numeric answer is typed with the player's own decimal separator (a comma in French, for
+  example) or a point; a wrong answer shows the correct one and the range that counts, from the author's tolerance.
+  Strings in every language.
 
 - `GET /api/settings/public` returns `iam: { signIn }`, the AGT sign-in flag of AGT Web Application Specification
   7.0.0 (IAM-1).
@@ -85,6 +90,7 @@ All notable changes to AGT Galactic Trivia are documented in this file. The form
 
 ### Fixed
 
+- The answer feedback box no longer runs past a 300 px wide screen at twice the text size (UI-12, A11Y-6).
 - A ranked run its member left partway no longer stays active for ever, out of the rating. Once the time of the
   question last shown and of every question after it has run out, the server finishes the run: the questions not
   answered score 0 and the run counts. A background job checks every minute, waiting for a backup and pausing during a

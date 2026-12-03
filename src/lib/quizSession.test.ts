@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import type { AnswerCheck, PublicQuestion } from './api.js';
 import { isCorrectSelection } from './quiz.js';
-import { choiceState, choose, currentQuestion, lastAnswer, isFinished, isInProgress, isMultiAnswer, lockAnswer, nextQuestion, quizResult, reviewAnswers, shortcutIndex, shortcutKeys, startSession, type QuizSession } from './quizSession.js';
+import { answerOf, choiceState, choose, currentQuestion, lastAnswer, isFinished, isInProgress, isMultiAnswer, lockAnswer, nextQuestion, quizResult, reviewAnswers, shortcutIndex, shortcutKeys, startSession, typeAnswer, type QuizSession } from './quizSession.js';
 
 const single: PublicQuestion = {
   id: 'q1', type: 'choice', prompt: 'Largest planet?', authorCredit: null, matches: [], unit: '',
@@ -26,7 +26,13 @@ function checkOf(session: QuizSession): AnswerCheck {
 }
 
 /** Locks the current answer with the server's check of it. */
-const lock = (session: QuizSession) => (currentQuestion(session) ? lockAnswer(session, checkOf(session)) : session);
+/** Locks the current answer with the server's check of it; nothing without an answer, as the player UI does. */
+function lock(session: QuizSession) {
+  const answer = answerOf(session, '.');
+  return currentQuestion(session) && answer ? lockAnswer(session, answer, checkOf(session)) : session;
+}
+/** The review fields of a choice question (#101). */
+const choiceReview = { type: 'choice', number: null, correctNumber: null, unit: '' };
 const outcome = (session: QuizSession) => lastAnswer(session)?.outcome;
 
 describe('answer shortcuts (#68)', () => {
@@ -142,8 +148,8 @@ describe('the answers a member result sends (#21)', () => {
     session = nextQuestion(lock(session));
     session = lock(choose(choose(session, 'e'), 'c'));
     assert.deepEqual(session.answers, [
-      { questionId: 'q1', choiceIds: ['b'], outcome: 'wrong', correctChoiceIds: ['a'] },
-      { questionId: 'q2', choiceIds: ['e', 'c'], outcome: 'correct', correctChoiceIds: ['c', 'e'] },
+      { questionId: 'q1', answer: { choiceIds: ['b'] }, outcome: 'wrong', key: { ...noKey, correctChoiceIds: ['a'] } },
+      { questionId: 'q2', answer: { choiceIds: ['e', 'c'] }, outcome: 'correct', key: { ...noKey, correctChoiceIds: ['c', 'e'] } },
     ]);
   });
 });
@@ -154,8 +160,8 @@ describe('the end-of-quiz review (#44)', () => {
     session = nextQuestion(lock(choose(choose(session, 'e'), 'c')));
     session = nextQuestion(lock(choose(session, 'b')));
     assert.deepEqual(reviewAnswers(session), [
-      { questionId: 'q2', prompt: 'Gas giants?', chosen: ['Jupiter', 'Saturn'], correct: ['Jupiter', 'Saturn'], outcome: 'correct' },
-      { questionId: 'q1', prompt: 'Largest planet?', chosen: ['Mars'], correct: ['Jupiter'], outcome: 'wrong' },
+      { ...choiceReview, questionId: 'q2', prompt: 'Gas giants?', chosen: ['Jupiter', 'Saturn'], correct: ['Jupiter', 'Saturn'], outcome: 'correct' },
+      { ...choiceReview, questionId: 'q1', prompt: 'Largest planet?', chosen: ['Mars'], correct: ['Jupiter'], outcome: 'wrong' },
     ]);
   });
 
@@ -163,40 +169,81 @@ describe('the end-of-quiz review (#44)', () => {
     const fresh = startSession([multi]);
     assert.deepEqual(reviewAnswers(choose(fresh, 'c')), []);
     const [item] = reviewAnswers(lock(choose(fresh, 'c')));
-    assert.deepEqual(item, { questionId: 'q2', prompt: 'Gas giants?', chosen: ['Jupiter'], correct: ['Jupiter', 'Saturn'], outcome: 'wrong' });
+    assert.deepEqual(item, { ...choiceReview, questionId: 'q2', prompt: 'Gas giants?', chosen: ['Jupiter'], correct: ['Jupiter', 'Saturn'], outcome: 'wrong' });
   });
 });
 
 describe('answers checked on the server (#98)', () => {
-  it('locks nothing without a choice, or with the check of another question', () => {
+  it('has no answer to lock without a choice, and locks nothing with the check of another question', () => {
     const session = startSession([single, multi]);
     const check: AnswerCheck = { ...noKey, questionId: 'q1', correct: true, correctChoiceIds: ['a'] };
-    assert.equal(lockAnswer(session, check), session);
+    assert.equal(answerOf(session, '.'), null);
     const chosen = choose(session, 'a');
-    assert.equal(lockAnswer(chosen, { ...check, questionId: 'q2' }), chosen);
-    assert.equal(lockAnswer(chosen, check).locked, true);
+    assert.deepEqual(answerOf(chosen, '.'), { choiceIds: ['a'] });
+    assert.equal(lockAnswer(chosen, { choiceIds: ['a'] }, { ...check, questionId: 'q2' }), chosen);
+    const locked = lockAnswer(chosen, { choiceIds: ['a'] }, check);
+    assert.equal(locked.locked, true);
+    assert.deepEqual(locked.answers[0], { questionId: 'q1', answer: { choiceIds: ['a'] }, outcome: 'correct', key: { ...noKey, correctChoiceIds: ['a'] } });
   });
 
   it('shows the answer key of the check only once the answer is locked', () => {
     const chosen = choose(startSession([single]), 'b');
     assert.equal(choiceState(chosen, 'a'), null);
-    const locked = lockAnswer(chosen, { ...noKey, questionId: 'q1', correct: false, correctChoiceIds: ['a'] });
+    const locked = lockAnswer(chosen, { choiceIds: ['b'] }, { ...noKey, questionId: 'q1', correct: false, correctChoiceIds: ['a'] });
     assert.equal(choiceState(locked, 'a'), 'correct-missed');
     assert.equal(choiceState(locked, 'b'), 'wrong-chosen');
   });
 
   it('counts a question withdrawn meanwhile neither right nor in the total, and still sends its answer', () => {
-    let session = nextQuestion(lockAnswer(choose(startSession([single, multi]), 'a'), 'withdrawn'));
+    let session = nextQuestion(lockAnswer(choose(startSession([single, multi]), 'a'), { choiceIds: ['a'] }, 'withdrawn'));
     session = nextQuestion(lock(choose(choose(session, 'c'), 'e')));
     assert.deepEqual(session.answers.map((answer) => [answer.questionId, answer.outcome]), [['q1', 'withdrawn'], ['q2', 'correct']]);
     assert.deepEqual(quizResult(session), { score: 1, total: 1, percent: 100, rank: 'atlasArchivist' });
-    assert.deepEqual(reviewAnswers(session)[0], { questionId: 'q1', prompt: 'Largest planet?', chosen: ['Jupiter'], correct: [], outcome: 'withdrawn' });
+    assert.deepEqual(reviewAnswers(session)[0], { ...choiceReview, questionId: 'q1', prompt: 'Largest planet?', chosen: ['Jupiter'], correct: [], outcome: 'withdrawn' });
   });
 
   it('marks no answer of a withdrawn question correct or wrong', () => {
-    const session = lockAnswer(choose(startSession([single]), 'a'), 'withdrawn');
+    const session = lockAnswer(choose(startSession([single]), 'a'), { choiceIds: ['a'] }, 'withdrawn');
     assert.equal(outcome(session), 'withdrawn');
     assert.equal(choiceState(session, 'a'), null);
     assert.equal(session.score, 0);
+  });
+});
+
+describe('True/False and Numeric questions (#101)', () => {
+  const trueFalse: PublicQuestion = {
+    id: 'tf', type: 'true_false', prompt: 'Atlas is a star?', authorCredit: null, matches: [], unit: '',
+    choices: [{ id: 't', text: 'True' }, { id: 'f', text: 'False' }], multiAnswer: false,
+  };
+  const numeric: PublicQuestion = { id: 'num', type: 'numeric', prompt: 'Gravity?', authorCredit: null, matches: [], unit: 'm/s²', choices: [], multiAnswer: false };
+
+  it('answers True/False by choosing one, like a single-answer question', () => {
+    let session = choose(choose(startSession([trueFalse]), 't'), 'f');
+    assert.deepEqual(answerOf(session, '.'), { choiceIds: ['f'] });
+    assert.equal(typeAnswer(session, '1'), session, 'nothing to type');
+    session = lockAnswer(session, { choiceIds: ['f'] }, { ...noKey, questionId: 'tf', correct: true, correctChoiceIds: ['f'] });
+    assert.equal(choiceState(session, 'f'), 'correct-chosen');
+    assert.equal(reviewAnswers(session)[0].type, 'true_false');
+  });
+
+  it('takes a typed number in the reader\'s notation, and nothing else', () => {
+    let session = startSession([numeric]);
+    assert.equal(choose(session, 'x'), session, 'nothing to choose');
+    assert.equal(answerOf(session, ','), null);
+    session = typeAnswer(session, '9,75');
+    assert.deepEqual(answerOf(session, ','), { number: 9.75 });
+    assert.equal(answerOf(typeAnswer(session, 'nine'), ','), null);
+    assert.equal(answerOf(typeAnswer(session, '9,7,5'), ','), null);
+  });
+
+  it('keeps the number given and the correct one with its range for the review, and clears the field for the next question', () => {
+    let session = typeAnswer(startSession([numeric, single]), '10');
+    session = lockAnswer(session, { number: 10 }, { ...noKey, questionId: 'num', correct: false, correctChoiceIds: [], correctNumber: 9.8, tolerance: 0.1 });
+    assert.equal(typeAnswer(session, '11').typed, '10', 'a locked answer stays');
+    assert.equal(outcome(session), 'wrong');
+    assert.deepEqual(reviewAnswers(session)[0], {
+      questionId: 'num', type: 'numeric', prompt: 'Gravity?', chosen: [], correct: [], number: 10, correctNumber: { answer: 9.8, tolerance: 0.1 }, unit: 'm/s²', outcome: 'wrong',
+    });
+    assert.equal(nextQuestion(session).typed, '');
   });
 });

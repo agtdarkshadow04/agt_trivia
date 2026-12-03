@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { CategoryStats, MemberSession, QuizLength, QuizResultRecord } from '../lib/api';
+import type { PlayerAnswer } from '../lib/questionTypes';
 import { clearResults, getMemberStats, listResults, saveResult } from '../lib/playerApi';
 import { pointsAttribute, trendPoints } from '../lib/trend';
 import { formatTranslation } from '../translations';
@@ -29,7 +30,7 @@ export function SaveResult({ member, categoryId, length, attemptToken, answers, 
   length: QuizLength;
   /** The drawn quiz's signed attempt (#45): a retry after a lost answer saves nothing twice. */
   attemptToken: string;
-  answers: readonly { questionId: string; choiceIds: readonly string[] }[];
+  answers: readonly { questionId: string; answer: PlayerAnswer }[];
   onSignIn(): void;
   /** After the result is stored, so the player's personal bests can be read again (#69). */
   onSaved?(): void;

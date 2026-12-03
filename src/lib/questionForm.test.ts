@@ -8,11 +8,11 @@ describe('the question form (#19)', () => {
   it('starts with two answers, the first correct, and checks the draft like the server', () => {
     const draft = emptyDraft();
     assert.equal(draft.choices.length, 2);
-    assert.deepEqual(draftErrors(draft, false).map((error) => [error.field, error.code]), [
+    assert.deepEqual(draftErrors(draft, false, '.').map((error) => [error.field, error.code]), [
       ['categoryId', 'required'], ['prompt', 'required'], ['choices.0', 'required'], ['choices.1', 'required'],
     ]);
     const filled = { ...draft, categoryId: 'c', prompt: 'Why?', choices: [{ text: 'A', isCorrect: false }, { text: 'B', isCorrect: false }] };
-    assert.deepEqual(draftErrors(filled, false).map((error) => error.code), ['correct_choice_required']);
+    assert.deepEqual(draftErrors(filled, false, '.').map((error) => error.code), ['correct_choice_required']);
     assert.equal(canRemoveChoice(filled), false);
     assert.equal(canAddChoice(filled), true);
     assert.equal(canAddChoice({ ...filled, choices: [...filled.choices, ...filled.choices] }), false);
@@ -21,14 +21,46 @@ describe('the question form (#19)', () => {
 
   it('sends the credit only for Moderators', () => {
     const draft = { ...emptyDraft('c', 'Ada'), prompt: 'Q?' };
-    assert.equal('authorCredit' in draftBody(draft, false), false);
-    assert.equal(draftBody(draft, true).authorCredit, 'Ada');
-    assert.deepEqual(draftErrors({ ...draft, authorCredit: 'x'.repeat(65), choices: [{ text: 'A', isCorrect: true }, { text: 'B', isCorrect: false }] }, true).map((error) => error.field), ['authorCredit']);
+    assert.equal('authorCredit' in draftBody(draft, false, '.'), false);
+    assert.equal(draftBody(draft, true, '.').authorCredit, 'Ada');
+    assert.deepEqual(draftErrors({ ...draft, authorCredit: 'x'.repeat(65), choices: [{ text: 'A', isCorrect: true }, { text: 'B', isCorrect: false }] }, true, '.').map((error) => error.field), ['authorCredit']);
   });
 
   it('reads a question back into a draft', () => {
-    const question = { categoryId: 'c', prompt: 'P', choices: [{ id: 'x', text: 'A', isCorrect: true }], authorCredit: null } as unknown as MemberQuestion;
-    assert.deepEqual(draftFromQuestion(question), { categoryId: 'c', prompt: 'P', choices: [{ text: 'A', isCorrect: true }], authorCredit: '' });
+    const question = { categoryId: 'c', prompt: 'P', type: 'choice', choices: [{ id: 'x', text: 'A', isCorrect: true }], isTrue: null, numeric: null, authorCredit: null } as unknown as MemberQuestion;
+    assert.deepEqual(draftFromQuestion(question, '.'), { ...emptyDraft('c'), prompt: 'P', choices: [{ text: 'A', isCorrect: true }] });
+  });
+});
+
+describe('True/False and Numeric in the question form (#101)', () => {
+  const base = { ...emptyDraft('c'), prompt: 'Is it?' };
+
+  it('sends only the fields of the chosen type', () => {
+    assert.deepEqual(draftBody({ ...base, type: 'true_false', isTrue: false }, false, '.'), { categoryId: 'c', prompt: 'Is it?', type: 'true_false', isTrue: false });
+    assert.deepEqual(draftBody({ ...base, type: 'numeric', numericAnswer: '9,8', numericTolerance: '0,1', numericUnit: 'm/s²' }, false, ','), {
+      categoryId: 'c', prompt: 'Is it?', type: 'numeric', numeric: { answer: 9.8, tolerance: 0.1, unit: 'm/s²' },
+    });
+    assert.deepEqual(draftBody({ ...base, type: 'numeric', numericAnswer: '42' }, false, '.').numeric, { answer: 42, tolerance: 0, unit: '' }, 'no tolerance is an exact answer');
+    assert.deepEqual(draftBody(base, false, '.').type, 'choice');
+  });
+
+  it('checks the numbers as typed in the reader\'s notation', () => {
+    const numeric = { ...base, type: 'numeric' as const };
+    assert.deepEqual(draftErrors({ ...numeric, numericAnswer: '9,8' }, false, ','), []);
+    assert.deepEqual(draftErrors(numeric, false, '.').map((error) => [error.field, error.code]), [['numeric.answer', 'required']]);
+    assert.deepEqual(draftErrors({ ...numeric, numericAnswer: 'nine', numericTolerance: '1,5' }, false, '.').map((error) => [error.field, error.code]), [
+      ['numeric.answer', 'invalid_format'], ['numeric.tolerance', 'invalid_format'],
+    ]);
+    assert.deepEqual(draftErrors({ ...numeric, numericAnswer: '1', numericTolerance: '-1' }, false, '.').map((error) => [error.field, error.code]), [['numeric.tolerance', 'out_of_range']]);
+    assert.deepEqual(draftErrors({ ...base, type: 'true_false' }, false, '.'), [], 'the empty answers of multiple choice do not matter');
+  });
+
+  it('reads each type back into a draft, numbers in the reader\'s notation', () => {
+    const question = (fields: object) => ({ categoryId: 'c', prompt: 'P', choices: [], isTrue: null, numeric: null, authorCredit: 'Ada', ...fields }) as unknown as MemberQuestion;
+    assert.deepEqual(draftFromQuestion(question({ type: 'true_false', isTrue: false }), '.'), { ...emptyDraft('c', 'Ada'), prompt: 'P', type: 'true_false', isTrue: false });
+    assert.deepEqual(draftFromQuestion(question({ type: 'numeric', numeric: { answer: 9.8, tolerance: 0, unit: 'm' } }), ','), {
+      ...emptyDraft('c', 'Ada'), prompt: 'P', type: 'numeric', numericAnswer: '9,8', numericTolerance: '', numericUnit: 'm',
+    });
   });
 });
 

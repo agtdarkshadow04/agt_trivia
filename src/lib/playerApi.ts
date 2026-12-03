@@ -1,5 +1,6 @@
 import type { AnswerCheck, CategoryBody, CategoryStats, MyRanked, RankedLeaderboard, RankedQuestion, RankedRun, ManagedCategory, QuizResultRecord, MemberQuestion, MemberQuestionStatus, MemberSession, PublicCategory, PublicQuiz, PublicSettings, QuestionBody, QuestionCounts, QuestionPage, QuestionReport, QuizLength } from './api.js';
 import type { FieldError } from './errors.js';
+import type { PlayerAnswer } from './questionTypes.js';
 import { ApiError, apiRequest } from './client.js';
 
 /** The player UI's API calls, all through `apiRequest()` (FE-2). Nothing is cached in the browser (FE-3). */
@@ -12,9 +13,9 @@ export const listCategories = () => apiRequest<PublicCategory[]>('/api/categorie
  * Checks one practice answer on the server (#98); `withdrawn` when the server
  * no longer has the question in this quiz (unapproved, moved or deleted).
  */
-export async function checkAnswer(attemptToken: string, questionId: string, choiceIds: readonly string[]): Promise<AnswerCheck | 'withdrawn'> {
+export async function checkAnswer(attemptToken: string, questionId: string, answer: PlayerAnswer): Promise<AnswerCheck | 'withdrawn'> {
   try {
-    return await apiRequest<AnswerCheck>('/api/quiz/check', { method: 'POST', body: { attemptToken, questionId, answer: { choiceIds } } });
+    return await apiRequest<AnswerCheck>('/api/quiz/check', { method: 'POST', body: { attemptToken, questionId, answer } });
   } catch (cause) {
     if (cause instanceof ApiError && cause.status === 404 && cause.code === 'not_found') return 'withdrawn';
     throw cause;
@@ -124,10 +125,10 @@ export const deleteCategory = (id: string, version: number) => (
 
 /** Sends a finished quiz's answers; the server grades them and keeps the result. */
 /** Saves a finished quiz with its signed attempt (#45); sending the same attempt again returns the saved result. */
-export const saveResult = (categoryId: string, length: QuizLength, attemptToken: string, answers: readonly { questionId: string; choiceIds: readonly string[] }[]) => (
+export const saveResult = (categoryId: string, length: QuizLength, attemptToken: string, answers: readonly { questionId: string; answer: PlayerAnswer }[]) => (
   apiRequest<{ result: QuizResultRecord; skippedQuestionIds: string[]; notices: FieldError[] }>('/api/member/results', {
     method: 'POST',
-    body: { categoryId, length, attemptToken, answers: answers.map(({ questionId, choiceIds }) => ({ questionId, choiceIds })) },
+    body: { categoryId, length, attemptToken, answers: answers.map(({ questionId, answer }) => ({ questionId, ...answer })) },
   })
 );
 
@@ -184,8 +185,8 @@ export const nextRankedQuestion = (runId: string) => (
   apiRequest<{ run: RankedRun; question: RankedQuestion | null }>(`/api/member/ranked/runs/${encodeURIComponent(runId)}/next`, { method: 'POST' })
 );
 
-export const answerRankedQuestion = (runId: string, position: number, choiceIds: readonly string[]) => (
-  apiRequest<{ run: RankedRun; late: boolean }>(`/api/member/ranked/runs/${encodeURIComponent(runId)}/answers`, { method: 'POST', body: { position, choiceIds } })
+export const answerRankedQuestion = (runId: string, position: number, answer: PlayerAnswer) => (
+  apiRequest<{ run: RankedRun; late: boolean }>(`/api/member/ranked/runs/${encodeURIComponent(runId)}/answers`, { method: 'POST', body: { position, ...answer } })
 );
 
 export const getMyRanked = () => apiRequest<MyRanked>('/api/member/ranked/me');
