@@ -11,6 +11,7 @@ import { markerFile } from './backup.js';
 import { iamMissingName, iamStatus } from './iam.js';
 import { createLogger, LOG_MIGRATIONS, logStoreStream, openLogStore, startRetention } from './logs.js';
 import { OperationLock } from './operation.js';
+import { startAbandonedRunCloser } from './ranked.js';
 import { readSettings } from './repository/settings.js';
 import { setupPasswordCheck } from './session.js';
 import { loadStartup, type Startup } from './startup.js';
@@ -126,6 +127,8 @@ const retention = startRetention(logs, () => {
     auditMaxEntries: values['logs.auditMaxEntries'],
   };
 }, logger, () => (operations.inMaintenance ? null : operations.enterActivity()));
+// #99: ranked runs whose members left are closed once their time has run out (a job, like retention; BAK-8).
+const abandonedRuns = startAbandonedRunCloser(context, logger);
 
 let stopping = false;
 async function shutdown(signal: string) {
@@ -133,6 +136,7 @@ async function shutdown(signal: string) {
   stopping = true;
   logger.info({ source: 'shutdown', signal }, 'Shutting down.');
   retention.stop();
+  abandonedRuns.stop();
   await app.close();
   opened.db.close();
   logs.close();

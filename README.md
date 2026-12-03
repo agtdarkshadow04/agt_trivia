@@ -384,7 +384,8 @@ never counts on the ranked board.
 Members open it with **Ranked** in the header (`/?page=ranked`), which shows the rules and their rating. **Start
 ranked run** brings the questions one by one, each with a countdown; **Submit answer** (or the answer's letter and
 Enter) sends it, and the next question follows at once. A member who leaves a run partway is asked first, and can
-**Continue your run** later while its time keeps running; **Start a new run** forfeits it.
+**Continue your run** later while its time keeps running; **Start a new run** forfeits it. A run left until every
+remaining question's time has run out is closed by the server and counts, with the missed questions scoring 0.
 
 The **Ranked board** (`/?page=board`, linked from the category list, Ranked and its totals) is public while Ranked
 mode is on. **My scores** shows a member's rating, rank, number of runs, accuracy and their latest runs (totals only).
@@ -399,7 +400,9 @@ The server runs every ranked run:
   remain, Ranked mode says to come back later.
 - Questions come one at a time, with `ranked.secondsPerQuestion` (20 by default) to answer each, timed by the server.
   The first answer is final. A late or missing answer scores 0, and leaving a run partway, or starting another,
-  forfeits it: it still counts.
+  forfeits it: it still counts. A run whose member never comes back ends on its own once the time of the question
+  last shown and of every question after it has run out (each with the 2-second allowance), so leaving a bad run
+  never protects a rating.
 - **Nothing says whether an answer was right**, during the run or after it, and the correct answers are never shown.
   At the end, the member sees only the totals: the score, how many were right, the average answer time and how
   their rating changed.

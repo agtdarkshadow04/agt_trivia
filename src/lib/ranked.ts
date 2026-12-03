@@ -18,6 +18,19 @@ export const RANKED_SCORING = {
   provisionalRuns: 3,
 } as const;
 
+/**
+ * When an active run's time has run out (#99), in milliseconds since the
+ * epoch: every question from the last one shown (or, before any, from the
+ * start) gets its limit plus `graceMs`. A member who left by then could not
+ * have scored on any of them, so the run is closed and counts.
+ */
+export function runTimeUp(run: { startedAt: string; secondsPerQuestion: number; questionCount: number }, lastShown: { position: number; servedAt: string } | null) {
+  const step = run.secondsPerQuestion * 1000 + RANKED_SCORING.graceMs;
+  return lastShown
+    ? Date.parse(lastShown.servedAt) + (run.questionCount - lastShown.position) * step
+    : Date.parse(run.startedAt) + run.questionCount * step;
+}
+
 /** Whether an answer `elapsedMs` after its question was shown is too late for a `limitMs` limit. */
 export function isLate(elapsedMs: number, limitMs: number) {
   return elapsedMs > limitMs + RANKED_SCORING.graceMs;

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { answerPoints, drawSpread, isLate, RANKED_SCORING, secondsLeft, streakBonuses } from './ranked.js';
+import { answerPoints, drawSpread, isLate, RANKED_SCORING, runTimeUp, secondsLeft, streakBonuses } from './ranked.js';
 
 /** A seeded random number generator, so draws are repeatable. */
 function seeded(seed: number) {
@@ -74,5 +74,21 @@ describe('the ranked timer (#66)', () => {
     assert.equal(secondsLeft(20_000, 1000, 99_000), 0);
     // A question shown again after 12.5 seconds has 8 left.
     assert.equal(secondsLeft(7_500, 0, 0), 8);
+  });
+});
+
+describe('when an abandoned run\'s time has run out (#99)', () => {
+  const run = { startedAt: '2031-01-01T00:00:00.000Z', secondsPerQuestion: 20, questionCount: 5 };
+  const start = Date.parse(run.startedAt);
+  const step = 20_000 + RANKED_SCORING.graceMs;
+
+  it('gives every question its limit and the allowance from the start before any is shown', () => {
+    assert.equal(runTimeUp(run, null), start + 5 * step);
+  });
+
+  it('counts from the last question shown, that question included', () => {
+    const servedAt = '2031-01-01T00:05:00.000Z';
+    assert.equal(runTimeUp(run, { position: 0, servedAt }), Date.parse(servedAt) + 5 * step);
+    assert.equal(runTimeUp(run, { position: 4, servedAt }), Date.parse(servedAt) + step);
   });
 });
