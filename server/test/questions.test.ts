@@ -176,18 +176,13 @@ describe('question authoring and review', () => {
     assert.deepEqual(replaced.json().notices, []);
   });
 
-  it('writes only the available types, and reads every type with its content (#100)', async () => {
+  it('writes every type, refuses the fields of another, and reads every type with its content (#100)', async () => {
     const pairs = (response: { json(): { fields: { field: string; code: string }[] } }) => response.json().fields.map((field) => [field.field, field.code]);
     const created = await as('author', 'POST', '/api/member/questions', body(categoryId, 'Typed?', { type: 'choice' }));
     assert.equal(created.statusCode, 201);
     const question = created.json().question as MemberQuestion;
     assert.equal(question.type, 'choice');
     assert.deepEqual([question.isTrue, question.numeric, question.acceptedAnswers, question.items, question.pairs], [null, null, [], [], []]);
-    for (const extra of [{ type: 'matching', choices: [], pairs: [{ left: 'A', right: '1' }, { left: 'B', right: '2' }, { left: 'C', right: '3' }] }]) {
-      const refused = await as('moderator', 'POST', '/api/member/questions', body(categoryId, 'Not yet?', extra));
-      assert.equal(refused.statusCode, 400);
-      assert.deepEqual(pairs(refused), [['type', 'not_allowed']]);
-    }
     const mixed = await as('author', 'POST', '/api/member/questions', body(categoryId, 'Mixed?', { isTrue: false }));
     assert.deepEqual(pairs(mixed), [['isTrue', 'not_allowed']]);
     assert.equal((await as('author', 'POST', '/api/member/questions', body(categoryId, 'Unknown?', { type: 'essay' }))).statusCode, 400);
@@ -327,6 +322,41 @@ describe('question authoring and review', () => {
       assert.equal((await check(swapped)).json().correct, false, 'all or nothing');
       assert.equal((await check(items.slice(1).map(idOf))).statusCode, 400, 'every item, once');
     }
+  });
+
+  it('writes, approves and plays Matching questions, both sides shuffled (#104)', async () => {
+    const pairs = (response: { json(): { fields: { field: string; code: string }[] } }) => response.json().fields.map((field) => [field.field, field.code]);
+    const given = [{ left: 'Gek', right: 'Traders' }, { left: 'Korvax', right: 'Scholars' }, { left: 'Vy’keen', right: 'Warriors' }, { left: 'Atlas', right: 'Guide' }];
+    const response = await as('author', 'POST', '/api/member/questions', {
+      categoryId: otherCategoryId, prompt: 'Which race is which?', type: 'matching', pairs: given.map(({ left, right }) => ({ left: ` ${left}`, right: `${right} ` })),
+    });
+    assert.equal(response.statusCode, 201, response.body);
+    const question = response.json().question as MemberQuestion;
+    assert.deepEqual([question.type, question.pairs, question.choices], ['matching', given, []]);
+    assert.deepEqual(pairs(await as('author', 'POST', '/api/member/questions', { categoryId: otherCategoryId, prompt: 'Two?', type: 'matching', pairs: given.slice(0, 2) })), [['pairs', 'too_few']]);
+    assert.deepEqual(pairs(await as('author', 'POST', '/api/member/questions', {
+      categoryId: otherCategoryId, prompt: 'Same?', type: 'matching', pairs: [...given.slice(0, 2), { left: 'gek', right: 'traders' }],
+    })), [['pairs.2.left', 'duplicate'], ['pairs.2.right', 'duplicate']]);
+    assert.equal((await as('author', 'POST', `/api/member/questions/${question.id}/submit`, { version: 1 })).statusCode, 200);
+    assert.equal((await as('moderator', 'POST', `/api/member/questions/${question.id}/approve`, { version: 2 })).statusCode, 200);
+
+    const quiz = publicQuiz(context, otherCategoryId, 'all');
+    const drawn = quiz.questions.find((candidate) => candidate.id === question.id)!;
+    assert.deepEqual(drawn.choices.map((choice) => choice.text).sort(), given.map((pair) => pair.left).sort());
+    assert.deepEqual(drawn.matches.map((match) => match.text).sort(), given.map((pair) => pair.right).sort());
+    const leftId = (text: string) => drawn.choices.find((choice) => choice.text === text)!.id;
+    const rightId = (text: string) => drawn.matches.find((match) => match.text === text)!.id;
+    const check = (answer: { leftId: string; rightId: string }[]) => app.inject({
+      method: 'POST', url: '/api/quiz/check', headers: csrf, payload: { attemptToken: quiz.attempt.token, questionId: question.id, answer: { pairs: answer } },
+    });
+    const right = given.map((pair) => ({ leftId: leftId(pair.left), rightId: rightId(pair.right) }));
+    const checked = await check(right);
+    assert.equal(checked.statusCode, 200, checked.body);
+    assert.equal(checked.json().correct, true);
+    assert.deepEqual([...checked.json().correctPairs].sort((a: { leftId: string }, b: { leftId: string }) => a.leftId.localeCompare(b.leftId)), [...right].sort((a, b) => a.leftId.localeCompare(b.leftId)));
+    const swapped = [{ ...right[0], rightId: right[1].rightId }, { ...right[1], rightId: right[0].rightId }, ...right.slice(2)];
+    assert.equal((await check(swapped)).json().correct, false, 'all or nothing');
+    assert.equal((await check([...right.slice(0, 3), { ...right[3], rightId: right[0].rightId }])).statusCode, 400, 'each match once');
   });
 
   it('requires a review note to reject, shows it to the author, and clears it on approval', async () => {

@@ -446,6 +446,7 @@ A question has one of these types:
 | **Short answer** | 1 to 10 accepted answers | Type the answer |
 | **Fill in the blank** | A question with one blank, `___`, and 1 to 10 accepted answers | Type the missing words in the blank |
 | **Ordering** | 3 to 6 items, in the right order | Put the shuffled items in order with Move up and Move down, or by dragging; a wrong order shows which items were in the right place |
+| **Matching** | 3 to 6 pairs: each item with its match | Choose a match for each item from a dropdown, each match used once; a wrong answer shows which pairs were right |
 
 A typed answer counts when it matches an accepted one, whatever its case, accents, apostrophes, punctuation or a
 leading "the", "a" or "an"; numbers count as digits or words, and one typo is allowed from 6 letters, two from 10

@@ -50,6 +50,11 @@ All notable changes to AGT Galactic Trivia are documented in this file. The form
   each item, or by dragging. Each move is announced to screen readers, and the whole question works with the keyboard
   alone. A wrong order says which items were in the right place and where the others belong, with the correct order.
   In practice quizzes, the answer review and ranked runs, with strings in every language.
+- **Matching questions** (#104): members write 3 to 6 pairs, each item with its match; players get both sides
+  shuffled and choose a match for each item from a dropdown, so no dragging is needed. Each match is used once:
+  choosing it for another item takes it from the first, which is announced to screen readers. A wrong answer says
+  which items were matched right and what the others match, with the correct pairs. In practice quizzes, the answer
+  review and ranked runs, with strings in every language. Every question type can now be written.
 
 - `GET /api/settings/public` returns `iam: { signIn }`, the AGT sign-in flag of AGT Web Application Specification
   7.0.0 (IAM-1).

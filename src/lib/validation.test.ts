@@ -7,6 +7,7 @@ import {
   normalizeReport, reportInputErrors, resolutionNoteError, moveTargetError, playerAnswerError,
 } from './validation.js';
 import type { GradableQuestion } from './grading.js';
+import { AVAILABLE_QUESTION_TYPES, QUESTION_TYPES } from './questionTypes.js';
 
 describe('shared validators', () => {
   it('requires a long quiz longer than a short one', () => {
@@ -200,12 +201,13 @@ describe('question types (#100)', () => {
   const content = (input: QuestionInput) => codes(questionErrors(input)).filter((code) => code !== 'type:not_allowed');
   const base = { prompt: 'Is it?', authorCredit: null };
 
-  it('lets members write only the available types', () => {
+  it('lets members write every type once each has its form and play screen (#101–#104)', () => {
+    assert.deepEqual([...AVAILABLE_QUESTION_TYPES].sort(), [...QUESTION_TYPES].sort());
     assert.deepEqual(codes(questionErrors({ ...base, type: 'choice', choices: [{ text: 'A', isCorrect: true }, { text: 'B', isCorrect: false }] })), []);
     assert.deepEqual(codes(questionErrors({ ...base, type: 'true_false', isTrue: true })), [], 'True/False opened in #101');
     assert.deepEqual(codes(questionErrors({ ...base, type: 'numeric', numeric: { answer: 1, tolerance: 0, unit: '' } })), [], 'Numeric opened in #101');
     assert.deepEqual(codes(questionErrors({ ...base, type: 'ordering', items: ['A', 'B', 'C'] })), [], 'Ordering opened in #103');
-    assert.deepEqual(codes(questionErrors({ ...base, type: 'matching', pairs: [{ left: 'A', right: '1' }, { left: 'B', right: '2' }, { left: 'C', right: '3' }] })), ['type:not_allowed']);
+    assert.deepEqual(codes(questionErrors({ ...base, type: 'matching', pairs: [{ left: 'A', right: '1' }, { left: 'B', right: '2' }, { left: 'C', right: '3' }] })), [], 'Matching opened in #104');
   });
 
   it('refuses the fields of another type', () => {

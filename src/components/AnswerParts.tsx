@@ -294,3 +294,66 @@ export function OrderAnswer({ items, order, disabled, placement, describedBy, on
     </div>
   );
 }
+
+export type PairPlacement = { right: boolean; matchId: string } | null;
+
+/**
+ * A Matching question's answer (#104): one labelled dropdown per left-hand
+ * item, listing the right-hand items; a right-hand item is used once, so
+ * choosing it for one item takes it from another, which is announced. Once
+ * locked, each item says whether it was matched right, and to what.
+ */
+export function MatchAnswer({ items, matches, pairs, disabled, placement, describedBy, onMatch }: {
+  items: readonly { id: string; text: string }[];
+  matches: readonly { id: string; text: string }[];
+  pairs: Readonly<Record<string, string>>;
+  disabled: boolean;
+  placement?(itemId: string): PairPlacement;
+  describedBy?: string;
+  onMatch(itemId: string, matchId: string): void;
+}) {
+  const { t } = useI18n();
+  const [announcement, setAnnouncement] = useState('');
+  const textOf = (list: readonly { id: string; text: string }[], id: string) => list.find((entry) => entry.id === id)?.text ?? '';
+
+  function match(itemId: string, matchId: string) {
+    const taken = matchId ? Object.entries(pairs).find(([left, right]) => right === matchId && left !== itemId)?.[0] : undefined;
+    onMatch(itemId, matchId);
+    setAnnouncement(taken ? formatTranslation(t.quiz.unmatched, { item: textOf(items, taken) }) : '');
+  }
+
+  return (
+    <div className="match-answer">
+      <ol className="match-list" aria-label={t.quiz.matchLabel} aria-describedby={describedBy}>
+        {items.map((item, index) => {
+          const place = placement?.(item.id) ?? null;
+          const selectId = `match-${item.id}`;
+          return (
+            <li key={item.id} className={`match-item${place ? (place.right ? ' answer-correct' : ' answer-wrong') : ''}`}>
+              <div className="match-item-text">
+                <span className="answer-marker" aria-hidden="true">{String.fromCharCode(65 + index)}</span>
+                <label htmlFor={selectId} lang="en">{item.text}</label>
+              </div>
+              <select id={selectId} value={pairs[item.id] ?? ''} disabled={disabled} onChange={(event) => match(item.id, event.target.value)}>
+                <option value="">{t.quiz.chooseMatch}</option>
+                {matches.map((entry) => <option key={entry.id} value={entry.id} lang="en">{entry.text}</option>)}
+              </select>
+              {place && (
+                <span className={`answer-state ${place.right ? 'answer-state-correct' : 'answer-state-wrong'}`}>
+                  {place.right ? <CheckCircleIcon /> : <XCircleIcon />}
+                  {place.right ? t.quiz.rightMatch : formatTranslation(t.quiz.matchesWith, { item: textOf(matches, place.matchId) })}
+                </span>
+              )}
+            </li>
+          );
+        })}
+      </ol>
+      <p className="sr-only" role="status" aria-live="polite">{announcement}</p>
+    </div>
+  );
+}
+
+/** Matching pairs as text (#104): "Gek → Traders, Korvax → Scholars". Question text stays English. */
+export function pairsText(pairs: readonly { left: string; right: string }[]) {
+  return pairs.map((pair) => `${pair.left} → ${pair.right}`).join(', ');
+}

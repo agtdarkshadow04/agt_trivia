@@ -125,10 +125,11 @@ question of the target already has are counted in a `targetCategoryId` `duplicat
 
 ## Question types (#100)
 
-Every question has a `type`. Members may write multiple choice (`choice`), True/False (`true_false`), Numeric
-(`numeric`, #101), Short answer (`short_answer`) and Fill in the blank (`fill_blank`, #102), and Ordering (`ordering`, #103); each other type opens in the release that brings its form and play screen, and until then a
-question of that type is refused with `400 validation_failed` and the field error `type` `not_allowed`. A question carries only the fields of its type, and
-a field of another type is `not_allowed`. Grading is all or nothing, on the server, for every type.
+Every question has a `type`, and members may write every type: multiple choice (`choice`), True/False
+(`true_false`), Numeric (`numeric`, #101), Short answer (`short_answer`), Fill in the blank (`fill_blank`, #102),
+Ordering (`ordering`, #103) and Matching (`matching`, #104). A type added later is refused with
+`400 validation_failed` and the field error `type` `not_allowed` until the release that brings its form and play
+screen. A question carries only the fields of its type, and a field of another type is `not_allowed`. Grading is all or nothing, on the server, for every type.
 
 | Type | Author's fields | What players see | Player's answer | Right when |
 | --- | --- | --- | --- | --- |

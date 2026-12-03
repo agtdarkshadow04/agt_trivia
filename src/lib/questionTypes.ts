@@ -14,7 +14,7 @@ export const QUESTION_TYPES = ['choice', 'true_false', 'numeric', 'short_answer'
 export type QuestionType = typeof QUESTION_TYPES[number];
 
 /** The types members may write now. */
-export const AVAILABLE_QUESTION_TYPES: readonly QuestionType[] = ['choice', 'true_false', 'numeric', 'short_answer', 'fill_blank', 'ordering'];
+export const AVAILABLE_QUESTION_TYPES: readonly QuestionType[] = ['choice', 'true_false', 'numeric', 'short_answer', 'fill_blank', 'ordering', 'matching'];
 
 export function isQuestionType(value: unknown): value is QuestionType {
   return typeof value === 'string' && (QUESTION_TYPES as readonly string[]).includes(value);

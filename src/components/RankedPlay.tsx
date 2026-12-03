@@ -3,9 +3,9 @@ import type { MyRanked, RankedQuestion, RankedRun } from '../lib/api';
 import { ApiError } from '../lib/client';
 import { answerRankedQuestion, getMyRanked, nextRankedQuestion, startRankedRun } from '../lib/playerApi';
 import { RANKED_SCORING, secondsLeft } from '../lib/ranked';
-import { isChoiceType, moveInList, SHORTCUT_COUNT, shortcutIndex, shortcutKeys, typedAnswer } from '../lib/quizSession';
+import { isChoiceType, matchInPairs, moveInList, pairsAnswer, SHORTCUT_COUNT, shortcutIndex, shortcutKeys, typedAnswer } from '../lib/quizSession';
 import type { PlayerAnswer } from '../lib/questionTypes';
-import { isTextType, OrderAnswer, QuestionPrompt, TypedAnswer, useChoiceText } from './AnswerParts';
+import { isTextType, MatchAnswer, OrderAnswer, QuestionPrompt, TypedAnswer, useChoiceText } from './AnswerParts';
 import { formatTranslation } from '../translations';
 import { useI18n } from './I18n';
 import { ArrowRightIcon, RefreshIcon, TimerIcon, TrophyIcon } from './Icons';
@@ -86,8 +86,12 @@ function RankedQuestionView({ run, question, receivedAt, onAnswer, onTimeout }: 
   // An Ordering question's items as the member has put them (#103), shuffled by the server.
   const ordering = question.type === 'ordering';
   const [order, setOrder] = useState<string[]>(() => (ordering ? question.choices.map((choice) => choice.id) : []));
-  // The answer to send, or null while there is none: a Numeric question's number (#101), a typed text (#102), an order (#103).
-  const given: PlayerAnswer | null = ordering ? { order } : choosing ? (selected.length ? { choiceIds: selected } : null) : typedAnswer(question.type, typed, decimal);
+  // A Matching question's pairs (#104), by left-hand item ID.
+  const matching = question.type === 'matching';
+  const [pairs, setPairs] = useState<Record<string, string>>({});
+  // The answer to send, or null while there is none: a Numeric question's number (#101), a typed text (#102), an
+  // order (#103), every item matched (#104).
+  const given: PlayerAnswer | null = ordering ? { order } : matching ? pairsAnswer(question, pairs) : choosing ? (selected.length ? { choiceIds: selected } : null) : typedAnswer(question.type, typed, decimal);
   const [sending, setSending] = useState(false);
   const [now, setNow] = useState(() => Date.now());
   const inputs = useRef<(HTMLInputElement | null)[]>([]);
@@ -163,7 +167,7 @@ function RankedQuestionView({ run, question, receivedAt, onAnswer, onTimeout }: 
       </div>
       {/* Announced once, near the end, not every second. */}
       <p className="sr-only" role="status">{left <= 5 && left > 0 ? formatTranslation(t.ranked.timeLow, { seconds: number(5) }) : ''}</p>
-      <p className="selection-hint" id={`${id}-hint`}>{ordering ? t.quiz.putInOrder : isTextType(question.type) ? (question.type === 'fill_blank' ? t.quiz.fillBlank : t.quiz.typeAnswer) : !choosing ? t.quiz.typeNumber : question.multi ? t.quiz.selectAll : t.quiz.selectOne}</p>
+      <p className="selection-hint" id={`${id}-hint`}>{ordering ? t.quiz.putInOrder : matching ? t.quiz.matchItems : isTextType(question.type) ? (question.type === 'fill_blank' ? t.quiz.fillBlank : t.quiz.typeAnswer) : !choosing ? t.quiz.typeNumber : question.multi ? t.quiz.selectAll : t.quiz.selectOne}</p>
       <QuestionPrompt
         id={`${id}-prompt`}
         type={question.type}
@@ -179,6 +183,14 @@ function RankedQuestionView({ run, question, receivedAt, onAnswer, onTimeout }: 
           disabled={sending}
           describedBy={`${id}-hint`}
           onMove={(itemId, to) => setOrder((current) => moveInList(current, current.indexOf(itemId), to))}
+        />}
+        {matching && <MatchAnswer
+          items={question.choices}
+          matches={question.matches}
+          pairs={pairs}
+          disabled={sending}
+          describedBy={`${id}-hint`}
+          onMatch={(itemId, matchId) => setPairs((current) => matchInPairs(current, itemId, matchId))}
         />}
         {choosing && <fieldset className="answer-fieldset" aria-describedby={`${id}-hint`} disabled={sending}>
           <legend className="sr-only">{t.quiz.answers}</legend>
