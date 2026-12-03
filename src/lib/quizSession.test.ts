@@ -5,21 +5,24 @@ import { isCorrectSelection } from './quiz.js';
 import { choiceState, choose, currentQuestion, lastAnswer, isFinished, isInProgress, isMultiAnswer, lockAnswer, nextQuestion, quizResult, reviewAnswers, shortcutIndex, shortcutKeys, startSession, type QuizSession } from './quizSession.js';
 
 const single: PublicQuestion = {
-  id: 'q1', prompt: 'Largest planet?', authorCredit: null,
+  id: 'q1', type: 'choice', prompt: 'Largest planet?', authorCredit: null, matches: [], unit: '',
   choices: [{ id: 'a', text: 'Jupiter' }, { id: 'b', text: 'Mars' }], multiAnswer: false,
 };
 const multi: PublicQuestion = {
-  id: 'q2', prompt: 'Gas giants?', authorCredit: 'Traveller',
+  id: 'q2', type: 'choice', prompt: 'Gas giants?', authorCredit: 'Traveller', matches: [], unit: '',
   choices: [{ id: 'c', text: 'Jupiter' }, { id: 'd', text: 'Mars' }, { id: 'e', text: 'Saturn' }], multiAnswer: true,
 };
 
 /** The answer keys only the server knows (#98). */
 const keys: Record<string, string[]> = { q1: ['a'], q2: ['c', 'e'] };
 
+/** The fields of the other question types' answer keys, empty (#100). */
+const noKey = { correctOrder: [], correctPairs: [], correctNumber: null, tolerance: null, acceptedAnswers: [] };
+
 /** What `POST /api/quiz/check` answers for the current selection. */
 function checkOf(session: QuizSession): AnswerCheck {
   const question = currentQuestion(session)!;
-  return { questionId: question.id, correct: isCorrectSelection(session.selected, keys[question.id]), correctChoiceIds: keys[question.id] };
+  return { ...noKey, questionId: question.id, correct: isCorrectSelection(session.selected, keys[question.id]), correctChoiceIds: keys[question.id] };
 }
 
 /** Locks the current answer with the server's check of it. */
@@ -167,7 +170,7 @@ describe('the end-of-quiz review (#44)', () => {
 describe('answers checked on the server (#98)', () => {
   it('locks nothing without a choice, or with the check of another question', () => {
     const session = startSession([single, multi]);
-    const check: AnswerCheck = { questionId: 'q1', correct: true, correctChoiceIds: ['a'] };
+    const check: AnswerCheck = { ...noKey, questionId: 'q1', correct: true, correctChoiceIds: ['a'] };
     assert.equal(lockAnswer(session, check), session);
     const chosen = choose(session, 'a');
     assert.equal(lockAnswer(chosen, { ...check, questionId: 'q2' }), chosen);
@@ -177,7 +180,7 @@ describe('answers checked on the server (#98)', () => {
   it('shows the answer key of the check only once the answer is locked', () => {
     const chosen = choose(startSession([single]), 'b');
     assert.equal(choiceState(chosen, 'a'), null);
-    const locked = lockAnswer(chosen, { questionId: 'q1', correct: false, correctChoiceIds: ['a'] });
+    const locked = lockAnswer(chosen, { ...noKey, questionId: 'q1', correct: false, correctChoiceIds: ['a'] });
     assert.equal(choiceState(locked, 'a'), 'correct-missed');
     assert.equal(choiceState(locked, 'b'), 'wrong-chosen');
   });

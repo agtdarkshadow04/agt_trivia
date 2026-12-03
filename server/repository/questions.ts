@@ -1,15 +1,23 @@
 import { randomUUID } from 'node:crypto';
-import type { QuestionInput, QuestionStatus } from '../../src/lib/validation.js';
+import type { NumericAnswer, QuestionContentFields, QuestionType } from '../../src/lib/questionTypes.js';
+import type { NormalizedQuestion, QuestionStatus } from '../../src/lib/validation.js';
 import { assertDataWrite } from '../dataWrite.js';
 import type { Database } from '../db.js';
 
-/** The `questions` and `question_choices` tables (#15). Callers validate and normalize input first. */
+/**
+ * The `questions` and `question_choices` tables (#15, #100). Callers validate
+ * and normalize input first. A question's type-specific content is stored as
+ * rows of `question_choices` (see `choiceRows()`), and a Numeric question's
+ * answer on the question itself.
+ */
 
 export interface Choice {
   id: string;
   position: number;
   text: string;
   isCorrect: boolean;
+  /** A Matching question's pair (#104); null otherwise. */
+  pairKey: number | null;
 }
 
 export interface Question {
@@ -27,8 +35,13 @@ export interface Question {
   createdAt: string;
   updatedAt: string;
   modifiedBy: string | null;
-  /** In the author's order. */
+  type: QuestionType;
+  /** In the author's order: answer choices, accepted answers, items in the right order, or a Matching question's left-hand items. */
   choices: Choice[];
+  /** A Matching question's right-hand items; empty otherwise. */
+  matches: Choice[];
+  /** A Numeric question's answer; null otherwise. */
+  numeric: NumericAnswer | null;
 }
 
 interface QuestionRow {
@@ -45,24 +58,32 @@ interface QuestionRow {
   created_at: string;
   updated_at: string;
   modified_by: string | null;
+  type: QuestionType;
+  numeric_answer: number | null;
+  numeric_tolerance: number | null;
+  numeric_unit: string | null;
 }
 
 interface ChoiceRow {
   id: string;
   question_id: string;
+  side: 'main' | 'match';
   position: number;
   text: string;
   is_correct: number;
+  pair_key: number | null;
 }
 
 /** The questions of `rows` with their choices, read in one query. */
 function withChoices(db: Database, rows: QuestionRow[]): Question[] {
   if (!rows.length) return [];
-  const choices = new Map<string, Choice[]>(rows.map((row) => [row.id, []]));
+  const choices = new Map<string, { main: Choice[]; match: Choice[] }>(rows.map((row) => [row.id, { main: [], match: [] }]));
   const placeholders = rows.map(() => '?').join(', ');
-  const choiceRows = db.connection.prepare(`SELECT id, question_id, position, text, is_correct FROM question_choices
-    WHERE question_id IN (${placeholders}) ORDER BY question_id, position`).all(...rows.map((row) => row.id)) as ChoiceRow[];
-  for (const row of choiceRows) choices.get(row.question_id)!.push({ id: row.id, position: row.position, text: row.text, isCorrect: row.is_correct === 1 });
+  const choiceRows = db.connection.prepare(`SELECT id, question_id, side, position, text, is_correct, pair_key FROM question_choices
+    WHERE question_id IN (${placeholders}) ORDER BY question_id, side, position`).all(...rows.map((row) => row.id)) as ChoiceRow[];
+  for (const row of choiceRows) {
+    choices.get(row.question_id)![row.side].push({ id: row.id, position: row.position, text: row.text, isCorrect: row.is_correct === 1, pairKey: row.pair_key });
+  }
   return rows.map((row) => ({
     id: row.id,
     categoryId: row.category_id,
@@ -77,8 +98,76 @@ function withChoices(db: Database, rows: QuestionRow[]): Question[] {
     createdAt: row.created_at,
     updatedAt: row.updated_at,
     modifiedBy: row.modified_by,
-    choices: choices.get(row.id)!,
+    type: row.type,
+    choices: choices.get(row.id)!.main,
+    matches: choices.get(row.id)!.match,
+    numeric: row.type === 'numeric' && row.numeric_answer !== null
+      ? { answer: row.numeric_answer, tolerance: row.numeric_tolerance ?? 0, unit: row.numeric_unit ?? '' }
+      : null,
   }));
+}
+
+/** The content fields of a question; unset fields of other types are empty. */
+export type ContentInput = Partial<QuestionContentFields>;
+
+/** The `question_choices` rows of a question's content (#100). */
+function choiceRows(content: ContentInput) {
+  const main = (text: string, position: number, isCorrect: boolean, pairKey: number | null = null) => ({ side: 'main' as const, position, text, isCorrect, pairKey });
+  switch (content.type ?? 'choice') {
+    case 'choice':
+      return (content.choices ?? []).map((choice, index) => main(choice.text, index, choice.isCorrect));
+    case 'true_false':
+      // Fixed texts: the player UI shows them translated (#101).
+      return [main('True', 0, content.isTrue === true), main('False', 1, content.isTrue === false)];
+    case 'numeric':
+      return [];
+    case 'short_answer':
+    case 'fill_blank':
+      return (content.acceptedAnswers ?? []).map((answer, index) => main(answer, index, true));
+    case 'ordering':
+      return (content.items ?? []).map((item, index) => main(item, index, false));
+    case 'matching':
+      return (content.pairs ?? []).flatMap((pair, index) => [
+        main(pair.left, index, false, index),
+        { side: 'match' as const, position: index, text: pair.right, isCorrect: false, pairKey: index },
+      ]);
+  }
+}
+
+function insertContent(db: Database, questionId: string, content: ContentInput, at: string) {
+  const insert = db.connection.prepare(`INSERT INTO question_choices (id, question_id, side, position, text, is_correct, pair_key, created_at, updated_at)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`);
+  for (const row of choiceRows(content)) insert.run(randomUUID(), questionId, row.side, row.position, row.text, row.isCorrect ? 1 : 0, row.pairKey, at, at);
+}
+
+/** The `questions` columns of a question's type and Numeric answer. */
+function typeColumns(content: ContentInput) {
+  const type = content.type ?? 'choice';
+  const numeric = type === 'numeric' ? content.numeric ?? null : null;
+  return [type, numeric?.answer ?? null, numeric?.tolerance ?? null, numeric ? numeric.unit || null : null] as const;
+}
+
+/** A stored question's content as its author wrote it (#100). */
+export function contentOf(question: Question): QuestionContentFields {
+  const empty: QuestionContentFields = { type: question.type, choices: [], isTrue: null, numeric: null, acceptedAnswers: [], items: [], pairs: [] };
+  switch (question.type) {
+    case 'choice':
+      return { ...empty, choices: question.choices.map((choice) => ({ text: choice.text, isCorrect: choice.isCorrect })) };
+    case 'true_false':
+      return { ...empty, isTrue: question.choices.find((choice) => choice.position === 0)?.isCorrect ?? null };
+    case 'numeric':
+      return { ...empty, numeric: question.numeric };
+    case 'short_answer':
+    case 'fill_blank':
+      return { ...empty, acceptedAnswers: question.choices.map((choice) => choice.text) };
+    case 'ordering':
+      return { ...empty, items: question.choices.map((choice) => choice.text) };
+    case 'matching':
+      return {
+        ...empty,
+        pairs: question.choices.map((left) => ({ left: left.text, right: question.matches.find((right) => right.pairKey === left.pairKey)?.text ?? '' })),
+      };
+  }
 }
 
 export function getQuestion(db: Database, id: string): Question | null {
@@ -93,7 +182,7 @@ export function approvedQuestions(db: Database, categoryId: string): Question[] 
   return withChoices(db, rows);
 }
 
-export interface NewQuestion extends Required<QuestionInput> {
+export interface NewQuestion extends Omit<NormalizedQuestion, keyof QuestionContentFields>, ContentInput {
   categoryId: string;
   status: QuestionStatus;
   /** The member who wrote it (#17); null for imported questions. */
@@ -109,13 +198,13 @@ export function insertQuestion(db: Database, input: NewQuestion, now = new Date(
   const at = now.toISOString();
   db.transaction((sqlite) => {
     sqlite.prepare(`INSERT INTO questions (id, category_id, prompt, status, author_credit, created_by, review_note,
-      approved_by, approved_at, version, created_at, updated_at, modified_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?)`).run(
+      approved_by, approved_at, version, created_at, updated_at, modified_by, type, numeric_answer, numeric_tolerance, numeric_unit)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?, ?, ?, ?, ?)`).run(
       id, input.categoryId, input.prompt, input.status, input.authorCredit, input.createdBy, input.reviewNote,
       input.status === 'approved' ? input.approvedBy ?? null : null, input.status === 'approved' ? at : null, at, at, input.createdBy,
+      ...typeColumns(input),
     );
-    const insertChoice = sqlite.prepare(`INSERT INTO question_choices (id, question_id, position, text, is_correct, created_at, updated_at)
-      VALUES (?, ?, ?, ?, ?, ?, ?)`);
-    input.choices.forEach((choice, position) => insertChoice.run(randomUUID(), id, position, choice.text, choice.isCorrect ? 1 : 0, at, at));
+    insertContent(db, id, input, at);
   });
   return getQuestion(db, id)!;
 }
@@ -183,10 +272,9 @@ export function memberNames(db: Database, ids: readonly string[]): Map<string, s
   return new Map(rows.map((row) => [row.id, row.display_name]));
 }
 
-export interface QuestionContent {
+export interface QuestionContent extends ContentInput {
   categoryId: string;
   prompt: string;
-  choices: readonly { text: string; isCorrect: boolean }[];
   authorCredit: string | null;
 }
 
@@ -200,12 +288,11 @@ export function replaceQuestion(db: Database, id: string, version: number, conte
   const at = now.toISOString();
   return db.transaction((sqlite) => {
     const result = sqlite.prepare(`UPDATE questions SET category_id = ?, prompt = ?, author_credit = ?, status = ?, version = version + 1,
-      updated_at = ?, modified_by = ? WHERE id = ? AND version = ?`).run(content.categoryId, content.prompt, content.authorCredit, status, at, memberId, id, version);
+      updated_at = ?, modified_by = ?, type = ?, numeric_answer = ?, numeric_tolerance = ?, numeric_unit = ? WHERE id = ? AND version = ?`)
+      .run(content.categoryId, content.prompt, content.authorCredit, status, at, memberId, ...typeColumns(content), id, version);
     if (result.changes === 0) return false;
     sqlite.prepare('DELETE FROM question_choices WHERE question_id = ?').run(id);
-    const insertChoice = sqlite.prepare(`INSERT INTO question_choices (id, question_id, position, text, is_correct, created_at, updated_at)
-      VALUES (?, ?, ?, ?, ?, ?, ?)`);
-    content.choices.forEach((choice, position) => insertChoice.run(randomUUID(), id, position, choice.text, choice.isCorrect ? 1 : 0, at, at));
+    insertContent(db, id, content, at);
     return true;
   });
 }

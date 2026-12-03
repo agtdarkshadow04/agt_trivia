@@ -1,7 +1,10 @@
 import type { MemberSession, QuizLength } from '../src/lib/api.js';
 import { isUuidV4 } from '../src/lib/api.js';
 import { fieldError, type FieldError } from '../src/lib/errors.js';
-import { displayPercent, isCorrectSelection, scorePercent } from '../src/lib/quiz.js';
+import { gradeAnswer } from '../src/lib/grading.js';
+import type { PlayerAnswer } from '../src/lib/questionTypes.js';
+import { displayPercent, scorePercent } from '../src/lib/quiz.js';
+import { playerAnswerError } from '../src/lib/validation.js';
 import { questionsDigest, verifyAttempt } from './attempts.js';
 import type { AppContext } from './context.js';
 import { HttpError } from './http.js';
@@ -17,9 +20,9 @@ import * as repo from './repository/results.js';
  * Every member sees only their own results.
  */
 
-export interface SubmittedAnswer {
+/** One answer of a result: its question, and the answer in the field of the question's type (#100). */
+export interface SubmittedAnswer extends PlayerAnswer {
   questionId: string;
-  choiceIds: string[];
 }
 
 export interface ResultSubmission {
@@ -141,13 +144,10 @@ export class ResultService {
         }
         return;
       }
-      const choiceIds = answer.choiceIds.map((id) => id.toLowerCase());
-      if (new Set(choiceIds).size !== choiceIds.length) { problems.push(fieldError(field, 'duplicate', 'Each answer is chosen once.')); return; }
-      if (choiceIds.some((id) => !question.choices.some((choice) => choice.id === id))) {
-        problems.push(fieldError(field, 'not_allowed', 'An answer does not belong to the question.'));
-        return;
-      }
-      graded.push({ questionId, correct: isCorrectSelection(choiceIds, question.choices.filter((choice) => choice.isCorrect).map((choice) => choice.id)) });
+      const { questionId: _id, ...given } = answer;
+      const problem = playerAnswerError(question, given, false);
+      if (problem) { problems.push({ ...problem, field }); return; }
+      graded.push({ questionId, correct: gradeAnswer(question, given) });
     });
     if (problems.length) throw new HttpError(400, 'validation_failed', 'The result is not valid.', { fields: problems });
     if (!graded.length) throw new HttpError(409, 'conflict', 'None of the questions is approved any more; nothing was saved.');

@@ -176,6 +176,31 @@ describe('question authoring and review', () => {
     assert.deepEqual(replaced.json().notices, []);
   });
 
+  it('writes multiple choice only until the other types arrive, and reads every type with its content (#100)', async () => {
+    const pairs = (response: { json(): { fields: { field: string; code: string }[] } }) => response.json().fields.map((field) => [field.field, field.code]);
+    const created = await as('author', 'POST', '/api/member/questions', body(categoryId, 'Typed?', { type: 'choice' }));
+    assert.equal(created.statusCode, 201);
+    const question = created.json().question as MemberQuestion;
+    assert.equal(question.type, 'choice');
+    assert.deepEqual([question.isTrue, question.numeric, question.acceptedAnswers, question.items, question.pairs], [null, null, [], [], []]);
+    for (const extra of [{ type: 'true_false', choices: [], isTrue: true }, { type: 'ordering', choices: [], items: ['A', 'B', 'C'] }]) {
+      const refused = await as('moderator', 'POST', '/api/member/questions', body(categoryId, 'Not yet?', extra));
+      assert.equal(refused.statusCode, 400);
+      assert.deepEqual(pairs(refused), [['type', 'not_allowed']]);
+    }
+    const mixed = await as('author', 'POST', '/api/member/questions', body(categoryId, 'Mixed?', { isTrue: false }));
+    assert.deepEqual(pairs(mixed), [['isTrue', 'not_allowed']]);
+    assert.equal((await as('author', 'POST', '/api/member/questions', body(categoryId, 'Unknown?', { type: 'essay' }))).statusCode, 400);
+    // A stored question of another type reads back with its content, and no answer choices.
+    const numeric = await withDataWrite(context.operations, () => insertQuestion(context.db, sampleQuestion(categoryId, 'Gravity?', {
+      createdBy: members.author.member.id, status: 'draft', choices: [], type: 'numeric', numeric: { answer: 9.8, tolerance: 0.1, unit: 'm/s²' },
+    })));
+    const read = (await as('author', 'GET', `/api/member/questions/${numeric.id}`)).json() as MemberQuestion;
+    assert.equal(read.type, 'numeric');
+    assert.deepEqual(read.numeric, { answer: 9.8, tolerance: 0.1, unit: 'm/s²' });
+    assert.deepEqual(read.choices, []);
+  });
+
   it('requires a review note to reject, shows it to the author, and clears it on approval', async () => {
     const question = await seed('pending');
     const empty = await as('moderator', 'POST', `/api/member/questions/${question.id}/reject`, { version: 1, reviewNote: '  ' });

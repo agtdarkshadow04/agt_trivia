@@ -1,5 +1,6 @@
 import { Type } from '@sinclair/typebox';
 import { FIELD_CODES } from '../src/lib/errors.js';
+import { QUESTION_TYPES } from '../src/lib/questionTypes.js';
 
 /**
  * TypeBox schemas of every route (API-10). Request schemas describe the shape
@@ -113,10 +114,41 @@ export const QuizLength = Type.Union([Type.Literal('short'), Type.Literal('long'
 
 export const QuizQuery = object({ length: QuizLength });
 
+// --- Question types (#100) --------------------------------------------------------
+
+export const QuestionTypeSchema = Type.Union(QUESTION_TYPES.map((type) => Type.Literal(type)), {
+  description: '`choice` (multiple choice, every question before 3.0.0), `true_false`, `numeric`, `short_answer`, `fill_blank`, `ordering` or `matching` (#100). Members may write only the types the server offers; the others answer `400 validation_failed` with `type` `not_allowed` until their release.',
+});
+
+const ItemRef = object({ id: Type.String({ format: 'uuid' }), text: Type.String() });
+const PairIds = (description: string) => object({ leftId: Type.String({ maxLength: 64 }), rightId: Type.String({ maxLength: 64 }) }, description);
+
+/** A player's answer, whatever the question's type (#100): only the field of its type counts, and a missing one is wrong. */
+const playerAnswerFields = {
+  choiceIds: Type.Optional(Type.Array(Type.String({ maxLength: 64 }), { maxItems: 4, description: '`choice` and `true_false`: the chosen answers.' })),
+  number: Type.Optional(Type.Number({ description: '`numeric`: the number typed.' })),
+  text: Type.Optional(Type.String({ maxLength: 800, description: '`short_answer` and `fill_blank`: the answer typed.' })),
+  order: Type.Optional(Type.Array(Type.String({ maxLength: 64 }), { maxItems: 10, description: '`ordering`: every item ID, in the player\'s order.' })),
+  pairs: Type.Optional(Type.Array(PairIds('A left-hand item and the right-hand item the player matched it with.'), { maxItems: 10, description: '`matching`.' })),
+};
+
+/** The correct answer of any type, once the player has answered (#98, #100); fields of other types are empty. */
+const correctAnswerFields = {
+  correctChoiceIds: Type.Array(Type.String({ format: 'uuid' }), { description: '`choice` and `true_false`: the correct answers.' }),
+  correctOrder: Type.Array(Type.String({ format: 'uuid' }), { description: '`ordering`: the item IDs in the right order.' }),
+  correctPairs: Type.Array(object({ leftId: Type.String({ format: 'uuid' }), rightId: Type.String({ format: 'uuid' }) }), { description: '`matching`: each left-hand item with its right-hand one.' }),
+  correctNumber: Type.Union([Type.Number(), Type.Null()], { description: '`numeric`: the answer.' }),
+  tolerance: Type.Union([Type.Number(), Type.Null()], { description: '`numeric`: how far from `correctNumber` an answer still counts.' }),
+  acceptedAnswers: Type.Array(Type.String(), { description: '`short_answer` and `fill_blank`: the answers that count.' }),
+};
+
 export const PublicQuestion = object({
   id: Type.String({ format: 'uuid' }),
+  type: QuestionTypeSchema,
   prompt: Type.String(),
-  choices: Type.Array(object({ id: Type.String({ format: 'uuid' }), text: Type.String() }), { description: '2 to 4 answers, shuffled anew for every quiz.' }),
+  choices: Type.Array(ItemRef, { description: 'Answer choices shuffled anew for every quiz; True and False in that order; items to put in order, shuffled and never already in the right order; or the left-hand items to match, shuffled. Empty for typed answers.' }),
+  matches: Type.Array(ItemRef, { description: 'A Matching question\'s right-hand items, shuffled; empty otherwise.' }),
+  unit: Type.String({ description: 'A Numeric question\'s unit; empty otherwise.' }),
   multiAnswer: Type.Boolean({ description: 'Whether more than one answer is correct: players pick every correct answer (checkboxes). Which ones only `checkQuizAnswer` says (#98).' }),
   authorCredit: Type.Union([Type.String(), Type.Null()], { description: 'The "Submitted by" credit, or null.' }),
 }, 'An approved question as visitors see it (API-3): never its answer key (since 3.0.0, #98), its review note or the members who wrote or approved it.');
@@ -135,15 +167,13 @@ export const PublicQuiz = object({
 export const AnswerCheckBody = object({
   attemptToken: Type.String({ maxLength: 1024, description: 'The `attempt.token` of the quiz being played (#45).' }),
   questionId: Type.String({ maxLength: 64, description: 'A question of that quiz.' }),
-  answer: object({
-    choiceIds: Type.Array(Type.String({ maxLength: 64 }), { maxItems: 4, description: 'The chosen answers; empty, or an answer the question does not have, counts as wrong.' }),
-  }, 'The player\'s answer. The question types of 3.0.0 add their own fields (#100).'),
+  answer: object(playerAnswerFields, 'The player\'s answer, in the field of the question\'s type (#100); a missing or empty one counts as wrong. Another type\'s field, or a choice the question does not have or given twice, is `400 validation_failed`.'),
 });
 
 export const AnswerCheck = object({
   questionId: Type.String({ format: 'uuid' }),
   correct: Type.Boolean({ description: 'Whether the answer was right.' }),
-  correctChoiceIds: Type.Array(Type.String({ format: 'uuid' }), { description: 'The correct answers: one, or several for a multi-answer question.' }),
+  ...correctAnswerFields,
 }, 'One practice answer checked on the server (#98). Nothing is stored.');
 
 // --- Member preferences (#49) ------------------------------------------------
@@ -430,12 +460,29 @@ const QuestionStatusSchema = Type.Union([Type.Literal('draft'), Type.Literal('pe
 
 const Version = Type.Integer({ minimum: 1, description: 'The question version that was read; `409 conflict` when it has changed since.' });
 
+const NumericAnswerSchema = object({
+  answer: Type.Number({ description: 'At most 10¹² in absolute value.' }),
+  tolerance: Type.Number({ description: 'How far from `answer` an answer still counts: 0 to 10¹².' }),
+  unit: Type.String({ maxLength: 80, description: 'Shown next to the field: up to 20 characters, or empty.' }),
+}, 'A Numeric question\'s answer (#101).');
+
+const MatchingPairSchema = object({
+  left: Type.String({ maxLength: 800, description: 'Trimmed; 1 to 200 characters, unique on its side ignoring case.' }),
+  right: Type.String({ maxLength: 800, description: 'Trimmed; 1 to 200 characters, unique on its side ignoring case.' }),
+}, 'One pair of a Matching question (#104).');
+
 export const MemberQuestion = object({
   id: Type.String({ format: 'uuid' }),
   categoryId: Type.String({ format: 'uuid' }),
   prompt: Type.String(),
   status: QuestionStatusSchema,
-  choices: Type.Array(object({ id: Type.String({ format: 'uuid' }), text: Type.String(), isCorrect: Type.Boolean() }), { description: "2 to 4 answers, in the author's order." }),
+  type: QuestionTypeSchema,
+  choices: Type.Array(object({ id: Type.String({ format: 'uuid' }), text: Type.String(), isCorrect: Type.Boolean() }), { description: "`choice`: 2 to 4 answers, in the author's order. Empty for other types." }),
+  isTrue: Type.Union([Type.Boolean(), Type.Null()], { description: '`true_false`: whether the statement is true; null for other types.' }),
+  numeric: Type.Union([NumericAnswerSchema, Type.Null()], { description: '`numeric`; null for other types.' }),
+  acceptedAnswers: Type.Array(Type.String(), { description: '`short_answer` and `fill_blank`: the answers that count.' }),
+  items: Type.Array(Type.String(), { description: '`ordering`: the items in the right order.' }),
+  pairs: Type.Array(MatchingPairSchema, { description: '`matching`: the pairs.' }),
   authorCredit: Type.Union([Type.String(), Type.Null()], { description: 'The "Submitted by" credit players see, or null.' }),
   reviewNote: Type.String({ description: "A Moderator's reason for rejecting it; empty when there is none. Never public." }),
   createdBy: Type.Union([Type.String({ format: 'uuid' }), Type.Null()], { description: 'The member who wrote it; null when they were deleted or it was imported.' }),
@@ -478,10 +525,16 @@ export const QuestionIdParams = object({ id: Type.String({ description: 'The que
 const questionContent = {
   categoryId: Type.String({ maxLength: 64, description: 'An existing category.' }),
   prompt: Type.String({ maxLength: 1200, description: 'Trimmed; 1 to 300 characters. More than 15 words gives a notice.' }),
-  choices: Type.Array(object({
+  type: Type.Optional(QuestionTypeSchema),
+  choices: Type.Optional(Type.Array(object({
     text: Type.String({ maxLength: 800, description: 'Trimmed; 1 to 200 characters, unique within the question ignoring case.' }),
     isCorrect: Type.Boolean(),
-  }), { maxItems: 8, description: '2 to 4 answers, at least one correct; more than one correct makes a multi-answer question.' }),
+  }), { maxItems: 8, description: '`choice` (the default type): 2 to 4 answers, at least one correct; more than one correct makes a multi-answer question.' })),
+  isTrue: Type.Optional(Type.Boolean({ description: '`true_false`: whether the statement is true.' })),
+  numeric: Type.Optional(NumericAnswerSchema),
+  acceptedAnswers: Type.Optional(Type.Array(Type.String({ maxLength: 800 }), { maxItems: 20, description: '`short_answer` and `fill_blank`: 1 to 10 answers that count, each 1 to 200 characters and different. A Fill in the blank prompt has exactly one blank, `___`.' })),
+  items: Type.Optional(Type.Array(Type.String({ maxLength: 800 }), { maxItems: 12, description: '`ordering`: 3 to 6 items in the right order, each 1 to 200 characters and different.' })),
+  pairs: Type.Optional(Type.Array(MatchingPairSchema, { maxItems: 12, description: '`matching`: 3 to 6 pairs.' })),
   authorCredit: Type.Optional(Type.Union([Type.String({ maxLength: 256 }), Type.Null()], {
     description: 'The "Submitted by" credit: 1 to 64 characters, or empty or null for none. Only Moderators can change it; left out, a new question gets the author\'s display name and a changed one keeps its credit.',
   })),
@@ -611,8 +664,8 @@ export const ResultCreateBody = object({
   }),
   answers: Type.Array(object({
     questionId: Type.String({ maxLength: 64 }),
-    choiceIds: Type.Array(Type.String({ maxLength: 64 }), { maxItems: 4, description: 'The chosen answers; empty counts as wrong.' }),
-  }), { maxItems: 1000, description: 'One per question played, each question once, at most as many as the category has approved questions.' }),
+    ...playerAnswerFields,
+  }, 'Only the field of the question\'s type counts (#100); a missing one counts as wrong.'), { maxItems: 1000, description: 'One per question played, each question once, at most as many as the category has approved questions.' }),
 });
 
 export const ResultCreated = object({
@@ -701,8 +754,11 @@ export const RankedRunCreated = object({ run: RankedRun, notices: Type.Array(Fie
 
 export const RankedQuestion = object({
   position: Type.Integer({ minimum: 0 }),
+  type: QuestionTypeSchema,
   prompt: Type.String(),
-  choices: Type.Array(object({ id: Type.String({ format: 'uuid' }), text: Type.String() }), { description: 'Shuffled each time the question is shown.' }),
+  choices: Type.Array(ItemRef, { description: 'Shuffled each time the question is shown, as in `PublicQuestion`.' }),
+  matches: Type.Array(ItemRef, { description: 'A Matching question\'s right-hand items, shuffled; empty otherwise.' }),
+  unit: Type.String({ description: 'A Numeric question\'s unit; empty otherwise.' }),
   multi: Type.Boolean({ description: 'More than one answer is correct.' }),
   servedAt: Type.String({ format: 'date-time' }),
   deadline: Type.String({ format: 'date-time', description: 'The time limit, from the server\'s clock; answers up to 2 seconds later still count.' }),
@@ -716,8 +772,8 @@ export const RankedStep = object({
 
 export const RankedAnswerBody = object({
   position: Type.Integer({ minimum: 0, maximum: 1000, description: 'The position of the question being shown.' }),
-  choiceIds: Type.Array(Type.String({ maxLength: 64 }), { maxItems: 8 }),
-});
+  ...playerAnswerFields,
+}, 'The answer in the field of the question\'s type (#100): `choiceIds` for multiple choice.');
 
 export const RankedAnswerResult = object({
   run: RankedRun,

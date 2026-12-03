@@ -4,8 +4,9 @@ import { isUuidV4, roleAtLeast } from './api.js';
 import {
   adminUsernameError, categoryErrors, displayNameError, memberUsernameError, normalizeMemberUsername, confirmationError, errorsOf, newPasswordError, normalizeCategory, normalizeQuestion,
   questionErrors, questionNotices, quizLengthsError, requiredError, type CategoryInput, type QuestionInput,
-  normalizeReport, reportInputErrors, resolutionNoteError, moveTargetError,
+  normalizeReport, reportInputErrors, resolutionNoteError, moveTargetError, playerAnswerError,
 } from './validation.js';
+import type { GradableQuestion } from './grading.js';
 
 describe('shared validators', () => {
   it('requires a long quiz longer than a short one', () => {
@@ -93,7 +94,8 @@ describe('category and question validators (#15, FE-6)', () => {
 
   it('normalizes a question: trims texts, an empty credit is null, no review note is empty', () => {
     assert.deepEqual(normalizeQuestion({ prompt: ' Why? ', choices: [{ text: ' A ', isCorrect: true }], authorCredit: '  ' }), {
-      prompt: 'Why?', choices: [{ text: 'A', isCorrect: true }], authorCredit: null, reviewNote: '',
+      prompt: 'Why?', type: 'choice', choices: [{ text: 'A', isCorrect: true }], isTrue: null, numeric: null, acceptedAnswers: [], items: [], pairs: [],
+      authorCredit: null, reviewNote: '',
     });
   });
 
@@ -101,7 +103,7 @@ describe('category and question validators (#15, FE-6)', () => {
     assert.deepEqual(codes(questionErrors({ ...question, choices: [{ text: 'Only', isCorrect: true }] })), ['choices:too_few']);
     const five = ['A', 'B', 'C', 'D', 'E'].map((text) => ({ text, isCorrect: text === 'A' }));
     assert.deepEqual(codes(questionErrors({ ...question, choices: five })), ['choices:too_many']);
-    assert.deepEqual(codes(questionErrors({ ...question, choices: question.choices.map((choice) => ({ ...choice, isCorrect: false })) })), ['choices:correct_choice_required']);
+    assert.deepEqual(codes(questionErrors({ ...question, choices: question.choices!.map((choice) => ({ ...choice, isCorrect: false })) })), ['choices:correct_choice_required']);
     assert.deepEqual(codes(questionErrors({ ...question, choices: [{ text: 'Mars', isCorrect: true }, { text: ' MARS ', isCorrect: false }] })), ['choices.1:duplicate']);
     assert.deepEqual(codes(questionErrors({ ...question, choices: [{ text: 'Mars', isCorrect: true }, { text: ' ', isCorrect: false }] })), ['choices.1:required']);
     assert.deepEqual(codes(questionErrors({ ...question, choices: [{ text: 'x'.repeat(201), isCorrect: true }, { text: 'B', isCorrect: false }] })), ['choices.0:too_long']);
@@ -178,5 +180,116 @@ describe('moving a category\'s questions (#47)', () => {
     assert.equal(moveTargetError(source, '  ')?.code, 'required');
     assert.equal(moveTargetError(source, source.toUpperCase())?.code, 'not_allowed');
     assert.equal(moveTargetError(source, '22222222-2222-4222-8222-222222222222'), null);
+  });
+});
+
+describe('question types (#100)', () => {
+  const codes = (errors: { field: string; code: string }[]) => errors.map((error) => `${error.field}:${error.code}`);
+  /** The content errors of a type, without the refusal of a type members may not write yet. */
+  const content = (input: QuestionInput) => codes(questionErrors(input)).filter((code) => code !== 'type:not_allowed');
+  const base = { prompt: 'Is it?', authorCredit: null };
+
+  it('lets members write only the available types', () => {
+    assert.deepEqual(codes(questionErrors({ ...base, type: 'choice', choices: [{ text: 'A', isCorrect: true }, { text: 'B', isCorrect: false }] })), []);
+    assert.deepEqual(codes(questionErrors({ ...base, type: 'true_false', isTrue: true })), ['type:not_allowed']);
+  });
+
+  it('refuses the fields of another type', () => {
+    assert.deepEqual(codes(questionErrors({ ...base, choices: [{ text: 'A', isCorrect: true }, { text: 'B', isCorrect: false }], isTrue: false, items: ['x'] })), [
+      'isTrue:not_allowed', 'items:not_allowed',
+    ]);
+    assert.deepEqual(content({ ...base, type: 'true_false', isTrue: true, choices: [{ text: 'A', isCorrect: true }] }), ['choices:not_allowed']);
+    // Empty lists and nulls count as not set.
+    assert.deepEqual(content({ ...base, type: 'true_false', isTrue: true, choices: [], numeric: null, pairs: [] }), []);
+  });
+
+  it('checks True/False and Numeric content', () => {
+    assert.deepEqual(content({ ...base, type: 'true_false' }), ['isTrue:required']);
+    assert.deepEqual(content({ ...base, type: 'numeric', numeric: { answer: 9.8, tolerance: 0.1, unit: 'm/s²' } }), []);
+    assert.deepEqual(content({ ...base, type: 'numeric' }), ['numeric.answer:required']);
+    assert.deepEqual(content({ ...base, type: 'numeric', numeric: { answer: 1e13, tolerance: -1, unit: 'u'.repeat(21) } }), [
+      'numeric.answer:out_of_range', 'numeric.tolerance:out_of_range', 'numeric.unit:too_long',
+    ]);
+    assert.deepEqual(content({ ...base, type: 'numeric', numeric: { answer: Number.NaN, tolerance: 0, unit: '' } }), ['numeric.answer:required']);
+  });
+
+  it('checks accepted answers, and the one blank of Fill in the blank', () => {
+    assert.deepEqual(content({ ...base, type: 'short_answer', acceptedAnswers: ['Atlas', 'The Atlas'] }), []);
+    assert.deepEqual(content({ ...base, type: 'short_answer' }), ['acceptedAnswers:too_few']);
+    assert.deepEqual(content({ ...base, type: 'short_answer', acceptedAnswers: Array.from({ length: 11 }, (_, index) => `A${index}`) }), ['acceptedAnswers:too_many']);
+    assert.deepEqual(content({ ...base, type: 'short_answer', acceptedAnswers: ['Atlas', ' atlas ', ' '] }), ['acceptedAnswers.1:duplicate', 'acceptedAnswers.2:required']);
+    assert.deepEqual(content({ ...base, type: 'fill_blank', prompt: 'The ___ guides travellers.', acceptedAnswers: ['Atlas'] }), []);
+    assert.deepEqual(content({ ...base, type: 'fill_blank', prompt: 'No blank here.', acceptedAnswers: ['Atlas'] }), ['prompt:invalid_format']);
+    assert.deepEqual(content({ ...base, type: 'fill_blank', prompt: '___ and ____', acceptedAnswers: ['Atlas'] }), ['prompt:invalid_format']);
+    assert.deepEqual(content({ ...base, type: 'fill_blank', prompt: 'Only __ two.', acceptedAnswers: ['Atlas'] }), ['prompt:invalid_format']);
+  });
+
+  it('checks Ordering items and Matching pairs', () => {
+    assert.deepEqual(content({ ...base, type: 'ordering', items: ['One', 'Two', 'Three'] }), []);
+    assert.deepEqual(content({ ...base, type: 'ordering', items: ['One', 'Two'] }), ['items:too_few']);
+    assert.deepEqual(content({ ...base, type: 'ordering', items: ['1', '2', '3', '4', '5', '6', '7'] }), ['items:too_many']);
+    assert.deepEqual(content({ ...base, type: 'ordering', items: ['One', 'ONE', 'Three'] }), ['items.1:duplicate']);
+    const pairs = [{ left: 'Gek', right: 'Traders' }, { left: 'Korvax', right: 'Scientists' }, { left: 'Vy’keen', right: 'Warriors' }];
+    assert.deepEqual(content({ ...base, type: 'matching', pairs }), []);
+    assert.deepEqual(content({ ...base, type: 'matching', pairs: pairs.slice(0, 2) }), ['pairs:too_few']);
+    assert.deepEqual(content({ ...base, type: 'matching', pairs: [...pairs, { left: 'gek', right: ' ' }] }), ['pairs.3.left:duplicate', 'pairs.3.right:required']);
+  });
+
+  it('normalizes every type field', () => {
+    assert.deepEqual(normalizeQuestion({
+      ...base, type: 'matching', numeric: { answer: 1, tolerance: 0, unit: ' kg ' }, acceptedAnswers: [' a '], items: [' i '], pairs: [{ left: ' L ', right: ' R ' }],
+    }), {
+      prompt: 'Is it?', type: 'matching', choices: [], isTrue: null, numeric: { answer: 1, tolerance: 0, unit: 'kg' }, acceptedAnswers: ['a'], items: ['i'],
+      pairs: [{ left: 'L', right: 'R' }], authorCredit: null, reviewNote: '',
+    });
+  });
+});
+
+describe('player answers (#100)', () => {
+  const item = (id: string, pairKey: number | null = null) => ({ id, text: id, isCorrect: id === 'a', pairKey });
+  const of = (type: GradableQuestion['type'], choices = [item('a'), item('b'), item('c')], matches: ReturnType<typeof item>[] = []): GradableQuestion => (
+    { type, choices, matches, numeric: type === 'numeric' ? { answer: 1, tolerance: 0 } : null }
+  );
+  const code = (error: { field: string; code: string } | null) => error && `${error.field}:${error.code}`;
+
+  it('accepts the field of the question\'s type and refuses another type\'s', () => {
+    assert.equal(playerAnswerError(of('choice'), { choiceIds: ['A'] }, true), null);
+    assert.equal(code(playerAnswerError(of('choice'), { choiceIds: ['a'], text: 'a' }, false)), 'text:not_allowed');
+    assert.equal(code(playerAnswerError(of('numeric'), { choiceIds: ['a'] }, false)), 'choiceIds:not_allowed');
+  });
+
+  it('checks chosen choices', () => {
+    assert.equal(playerAnswerError(of('choice'), {}, false), null, 'an empty practice answer simply scores nothing');
+    assert.equal(code(playerAnswerError(of('choice'), {}, true)), 'choiceIds:too_few');
+    assert.equal(code(playerAnswerError(of('true_false'), { choiceIds: ['a', 'A'] }, false)), 'choiceIds:duplicate');
+    assert.equal(code(playerAnswerError(of('choice'), { choiceIds: ['z'] }, false)), 'choiceIds:not_allowed');
+  });
+
+  it('checks numbers and typed answers', () => {
+    assert.equal(playerAnswerError(of('numeric'), { number: 2 }, true), null);
+    assert.equal(playerAnswerError(of('numeric'), {}, false), null);
+    assert.equal(code(playerAnswerError(of('numeric'), {}, true)), 'number:required');
+    assert.equal(playerAnswerError(of('short_answer'), { text: 'Atlas' }, true), null);
+    assert.equal(code(playerAnswerError(of('fill_blank'), { text: '  ' }, true)), 'text:required');
+    assert.equal(code(playerAnswerError(of('short_answer'), { text: 'x'.repeat(201) }, false)), 'text:too_long');
+  });
+
+  it('needs an order to hold every item once', () => {
+    assert.equal(playerAnswerError(of('ordering'), { order: ['c', 'A', 'b'] }, true), null);
+    assert.equal(playerAnswerError(of('ordering'), {}, false), null);
+    assert.equal(code(playerAnswerError(of('ordering'), {}, true)), 'order:too_few');
+    assert.equal(code(playerAnswerError(of('ordering'), { order: ['a', 'a', 'b'] }, false)), 'order:duplicate');
+    assert.equal(code(playerAnswerError(of('ordering'), { order: ['a', 'b'] }, false)), 'order:not_allowed');
+    assert.equal(code(playerAnswerError(of('ordering'), { order: ['a', 'b', 'z'] }, false)), 'order:not_allowed');
+  });
+
+  it('needs pairs of the question\'s own items, each matched once', () => {
+    const matching = of('matching', [item('l1', 0), item('l2', 1), item('l3', 2)], [item('r1', 0), item('r2', 1), item('r3', 2)]);
+    const pairs = [{ leftId: 'l1', rightId: 'r2' }, { leftId: 'l2', rightId: 'r1' }, { leftId: 'L3', rightId: 'R3' }];
+    assert.equal(playerAnswerError(matching, { pairs }, true), null);
+    assert.equal(playerAnswerError(matching, { pairs: pairs.slice(0, 1) }, false), null);
+    assert.equal(code(playerAnswerError(matching, { pairs: pairs.slice(0, 2) }, true)), 'pairs:too_few');
+    assert.equal(code(playerAnswerError(matching, { pairs: [pairs[0], { leftId: 'l2', rightId: 'r2' }] }, false)), 'pairs:duplicate');
+    assert.equal(code(playerAnswerError(matching, { pairs: [{ leftId: 'r1', rightId: 'l1' }] }, false)), 'pairs:not_allowed');
   });
 });

@@ -81,7 +81,9 @@ export class QuestionService {
       categoryId: question.categoryId,
       prompt: question.prompt,
       status: question.status,
-      choices: question.choices.map((choice) => ({ id: choice.id, text: choice.text, isCorrect: choice.isCorrect })),
+      ...repo.contentOf(question),
+      // Choice IDs, for the answer choices of a multiple-choice question only.
+      choices: question.type === 'choice' ? question.choices.map((choice) => ({ id: choice.id, text: choice.text, isCorrect: choice.isCorrect })) : [],
       authorCredit: question.authorCredit,
       reviewNote: question.reviewNote,
       createdBy: question.createdBy,
@@ -158,7 +160,11 @@ export class QuestionService {
   private content(body: QuestionBody, currentCredit: string | null, exceptId: string | null): { content: repo.QuestionContent; notices: FieldError[] } {
     const mayChangeCredit = canChangeCredit(this.member.role);
     const credit = body.authorCredit === undefined ? currentCredit : body.authorCredit;
-    const problems = questionErrors({ prompt: body.prompt, choices: body.choices, authorCredit: credit });
+    const input = {
+      prompt: body.prompt, type: body.type, choices: body.choices, isTrue: body.isTrue, numeric: body.numeric,
+      acceptedAnswers: body.acceptedAnswers, items: body.items, pairs: body.pairs,
+    };
+    const problems = questionErrors({ ...input, authorCredit: credit });
     const categoryId = body.categoryId.trim().toLowerCase();
     const category = isUuidV4(categoryId) ? getCategory(this.db, categoryId) : null;
     if (!category) problems.unshift(fieldError('categoryId', body.categoryId.trim() ? 'not_allowed' : 'required', 'Choose an existing category.'));
@@ -166,12 +172,13 @@ export class QuestionService {
       problems.push(fieldError('authorCredit', 'not_allowed', 'Only Moderators can change the credit.'));
     }
     if (problems.length) throw new HttpError(400, 'validation_failed', 'The question is not valid.', { fields: problems });
-    const normalized = normalizeQuestion({ prompt: body.prompt, choices: body.choices, authorCredit: mayChangeCredit ? credit : currentCredit });
+    const normalized = normalizeQuestion({ ...input, authorCredit: mayChangeCredit ? credit : currentCredit });
     const notices = questionNotices(normalized);
     if (repo.promptTaken(this.db, category!.id, normalized.prompt, exceptId)) {
       notices.push(fieldError('prompt', 'duplicate', 'The category already has a question with this text.'));
     }
-    return { content: { categoryId: category!.id, prompt: normalized.prompt, choices: normalized.choices, authorCredit: normalized.authorCredit }, notices };
+    const { reviewNote: _ignored, ...content } = normalized;
+    return { content: { ...content, categoryId: category!.id }, notices };
   }
 
   /** A new question, always a draft; its author submits it when it is ready. */
@@ -240,7 +247,11 @@ export function changedFields(before: repo.Question, after: repo.Question): stri
   const changed: string[] = [];
   if (before.categoryId !== after.categoryId) changed.push('categoryId');
   if (before.prompt !== after.prompt) changed.push('prompt');
-  if (JSON.stringify(before.choices.map(({ text, isCorrect }) => [text, isCorrect])) !== JSON.stringify(after.choices.map(({ text, isCorrect }) => [text, isCorrect]))) changed.push('choices');
+  // #100: the type, and each content field that differs, by name.
+  const [was, now] = [repo.contentOf(before), repo.contentOf(after)];
+  for (const field of ['type', 'choices', 'isTrue', 'numeric', 'acceptedAnswers', 'items', 'pairs'] as const) {
+    if (JSON.stringify(was[field]) !== JSON.stringify(now[field])) changed.push(field);
+  }
   if (before.authorCredit !== after.authorCredit) changed.push('authorCredit');
   if (before.status !== after.status) changed.push('status');
   if (before.reviewNote !== after.reviewNote) changed.push('reviewNote');

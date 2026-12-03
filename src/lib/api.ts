@@ -1,3 +1,4 @@
+import type { CorrectAnswer, MatchingPair, NumericAnswer, QuestionType } from './questionTypes.js';
 import type { ReportReason, ReportStatus } from './validation.js';
 
 /**
@@ -66,19 +67,24 @@ export type QuizLength = 'short' | 'long' | 'all';
 /** An approved question as visitors see it (#15). */
 export interface PublicQuestion {
   id: string;
+  /** #100: only types members may write appear (`AVAILABLE_QUESTION_TYPES`). */
+  type: QuestionType;
   prompt: string;
-  /** 2 to 4 answers, shuffled anew for every quiz (#41). */
+  /** Answer choices shuffled anew for every quiz (#41), True and False in that order, items to order, or the left-hand items to match; empty for typed answers. */
   choices: { id: string; text: string }[];
+  /** A Matching question's right-hand items, shuffled; empty otherwise. */
+  matches: { id: string; text: string }[];
+  /** A Numeric question's unit; empty otherwise. */
+  unit: string;
   /** More than one answer is correct; which ones only the check says (#98). */
   multiAnswer: boolean;
   authorCredit: string | null;
 }
 
 /** `POST /api/quiz/check` (#98): one answer checked on the server. */
-export interface AnswerCheck {
+export interface AnswerCheck extends CorrectAnswer {
   questionId: string;
   correct: boolean;
-  correctChoiceIds: string[];
 }
 
 /** `GET /api/categories/{id}/quiz?length=` (#15). */
@@ -124,8 +130,20 @@ export interface MemberQuestion {
   categoryId: string;
   prompt: string;
   status: MemberQuestionStatus;
-  /** 2 to 4 answers, in the author's order; more than one correct for a multi-answer question. */
+  /** `choice` for every question before 3.0.0 (#100). */
+  type: QuestionType;
+  /** `choice`: 2 to 4 answers, in the author's order; more than one correct for a multi-answer question. Empty for other types. */
   choices: { id: string; text: string; isCorrect: boolean }[];
+  /** `true_false`: whether the statement is true; null for other types. */
+  isTrue: boolean | null;
+  /** `numeric`: the answer, tolerance and unit; null for other types. */
+  numeric: NumericAnswer | null;
+  /** `short_answer` and `fill_blank`: the answers that count. */
+  acceptedAnswers: string[];
+  /** `ordering`: the items in the right order. */
+  items: string[];
+  /** `matching`: the pairs. */
+  pairs: MatchingPair[];
   /** The "Submitted by" credit, or null. */
   authorCredit: string | null;
   /** A Moderator's reason for rejecting it; empty when there is none. */
@@ -179,7 +197,14 @@ export interface QuestionReport {
 export interface QuestionBody {
   categoryId: string;
   prompt: string;
-  choices: { text: string; isCorrect: boolean }[];
+  /** Left out, `choice` (#100); only the fields of the type are sent. */
+  type?: QuestionType;
+  choices?: { text: string; isCorrect: boolean }[];
+  isTrue?: boolean;
+  numeric?: NumericAnswer;
+  acceptedAnswers?: string[];
+  items?: string[];
+  pairs?: MatchingPair[];
   /** Moderators only; left out, it is the author's display name (new) or stays (changed). */
   authorCredit?: string | null;
 }

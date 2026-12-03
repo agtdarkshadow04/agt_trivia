@@ -7,7 +7,8 @@ import { withDataWrite } from '../dataWrite.js';
 import { checkAnswer, publicQuiz } from '../quizRoutes.js';
 import { ATTEMPT_TTL_MS } from '../attempts.js';
 import { categoryConflicts, getCategory, insertCategory, listCategories } from '../repository/categories.js';
-import { approvedQuestions, getQuestion, insertQuestion } from '../repository/questions.js';
+import { approvedQuestions, contentOf, getQuestion, insertQuestion, replaceQuestion } from '../repository/questions.js';
+import type { QuestionContentFields } from '../../src/lib/questionTypes.js';
 import { adminCookie, sampleQuestion, seedQuiz, testContext, totalChanges } from './helpers.js';
 
 /** Categories and questions (#15): the tables, the repository and the public quiz reads. */
@@ -29,14 +30,19 @@ describe('the categories and questions tables', () => {
     assert.throws(() => insert(randomUUID(), 'x'.repeat(17), 'Fourth'), /CHECK/);
   });
 
-  it('keeps choices unique per question ignoring case, at positions 0 to 3, and deletes them with their question', async () => {
+  it('keeps choices unique per question and side ignoring case, at positions 0 to 9, and deletes them with their question', async () => {
     const { category, questions } = await seedQuiz(context, 1, { shortName: 'tables', name: 'Tables' });
     const question = questions[0];
-    const choice = (position: number, text: string) => sqlite().prepare(`INSERT INTO question_choices
-      (id, question_id, position, text, is_correct, created_at, updated_at) VALUES (?, ?, ?, ?, 0, ?, ?)`).run(randomUUID(), question.id, position, text, at, at);
+    const choice = (position: number, text: string, side = 'main') => sqlite().prepare(`INSERT INTO question_choices
+      (id, question_id, side, position, text, is_correct, created_at, updated_at) VALUES (?, ?, ?, ?, ?, 0, ?, ?)`).run(randomUUID(), question.id, side, position, text, at, at);
     assert.throws(() => choice(2, 'APPROVED 1 (RIGHT)'), /UNIQUE/);
     assert.throws(() => choice(1, 'Another'), /UNIQUE/);
-    assert.throws(() => choice(4, 'Another'), /CHECK/);
+    assert.throws(() => choice(10, 'Another'), /CHECK/);
+    assert.throws(() => choice(2, 'Another', 'left'), /CHECK/);
+    // #100: a Matching question's right-hand side has positions and texts of its own.
+    choice(0, 'Approved 1 (right)', 'match');
+    assert.throws(() => choice(0, 'Other', 'match'), /UNIQUE/);
+    assert.throws(() => sqlite().prepare("UPDATE questions SET type = 'essay' WHERE id = ?").run(question.id), /CHECK/);
     // A category with questions cannot be deleted; a question's choices go with it.
     assert.throws(() => sqlite().prepare('DELETE FROM categories WHERE id = ?').run(category.id), /FOREIGN KEY/);
     sqlite().prepare('DELETE FROM questions WHERE id = ?').run(question.id);
@@ -141,8 +147,11 @@ describe('the public quiz reads (API-3)', () => {
     const byId = (first: { id: string }, second: { id: string }) => first.id.localeCompare(second.id);
     assert.deepEqual({ ...question, choices: [...question.choices].sort(byId) }, {
       id: stored.id,
+      type: 'choice',
       prompt: stored.prompt,
       choices: stored.choices.map((choice) => ({ id: choice.id, text: choice.text })).sort(byId),
+      matches: [],
+      unit: '',
       multiAnswer: false,
       authorCredit: null,
     });
@@ -229,6 +238,8 @@ describe('checking a practice answer on the server (#98)', () => {
   const draw = (categoryId = seeded.category.id) => publicQuiz(context, categoryId, 'all');
   const check = (payload: object, headers: Record<string, string> = csrf) => app.inject({ method: 'POST', url: '/api/quiz/check', headers, payload });
   const right = (questionId: string) => getQuestion(context.db, questionId)!.choices.filter((choice) => choice.isCorrect).map((choice) => choice.id);
+  /** The other types' answer-key fields, empty for a multiple-choice question (#100). */
+  const noKey = { correctOrder: [], correctPairs: [], correctNumber: null, tolerance: null, acceptedAnswers: [] };
   const wrong = (questionId: string) => getQuestion(context.db, questionId)!.choices.filter((choice) => !choice.isCorrect).map((choice) => choice.id);
 
   it('says whether the answer was right and gives the correct answers, to visitors, writing nothing', async () => {
@@ -237,9 +248,15 @@ describe('checking a practice answer on the server (#98)', () => {
     const before = totalChanges(context);
     const correct = await check({ attemptToken: quiz.attempt.token, questionId: first.id, answer: { choiceIds: right(first.id) } });
     assert.equal(correct.statusCode, 200, correct.body);
-    assert.deepEqual(correct.json(), { questionId: first.id, correct: true, correctChoiceIds: right(first.id) });
+    assert.deepEqual(correct.json(), { questionId: first.id, correct: true, correctChoiceIds: right(first.id), ...noKey });
     const incorrect = await check({ attemptToken: quiz.attempt.token, questionId: first.id.toUpperCase(), answer: { choiceIds: wrong(first.id).map((id) => id.toUpperCase()) } });
-    assert.deepEqual(incorrect.json(), { questionId: first.id, correct: false, correctChoiceIds: right(first.id) });
+    assert.deepEqual(incorrect.json(), { questionId: first.id, correct: false, correctChoiceIds: right(first.id), ...noKey });
+    // An answer the question does not have, or given twice, is a wrong request (#100).
+    for (const choiceIds of [[randomUUID()], [right(first.id)[0], right(first.id)[0]]]) {
+      const refused = await check({ attemptToken: quiz.attempt.token, questionId: first.id, answer: { choiceIds } });
+      assert.equal(refused.statusCode, 400);
+      assert.equal(refused.json().fields[0].field, 'answer.choiceIds');
+    }
     const empty = await check({ attemptToken: quiz.attempt.token, questionId: first.id, answer: { choiceIds: [] } });
     assert.equal(empty.json().correct, false);
     assert.equal(totalChanges(context), before, 'a check writes nothing (BAK-8)');
@@ -303,7 +320,8 @@ describe('checking a practice answer on the server (#98)', () => {
     for (const payload of [
       { attemptToken: quiz.attempt.token, questionId: first.id },
       { attemptToken: quiz.attempt.token, questionId: first.id, answer: { choiceIds: [] }, extra: 1 },
-      { attemptToken: quiz.attempt.token, questionId: first.id, answer: { choiceIds: [], text: 'Jupiter' } },
+      { attemptToken: quiz.attempt.token, questionId: first.id, answer: { choiceIds: [], color: 'red' } },
+      { attemptToken: quiz.attempt.token, questionId: first.id, answer: { text: 'Jupiter' } },
       { attemptToken: quiz.attempt.token, questionId: first.id, answer: { choiceIds: Array.from({ length: 5 }, () => randomUUID()) } },
     ]) assert.equal((await check(payload)).statusCode, 400, JSON.stringify(payload));
   });
@@ -334,6 +352,158 @@ describe('checking a practice answer on the server (#98)', () => {
   it('is public in the OpenAPI document (API-11)', async () => {
     const paths = (await app.inject('/api/openapi.json')).json().paths;
     assert.ok(paths['/api/quiz/check'].post);
+  });
+});
+
+describe('every question type in storage, the draw and the check (#100)', () => {
+  const context = testContext();
+  let app: FastifyInstance;
+  let categoryId: string;
+  before(async () => {
+    app = buildApp(context);
+    await app.ready();
+    categoryId = (await seedQuiz(context, 0)).category.id;
+  });
+  after(async () => { await app.close(); context.close(); });
+
+  const empty = { choices: [], isTrue: null, numeric: null, acceptedAnswers: [], items: [], pairs: [] };
+  const contents: Record<string, QuestionContentFields> = {
+    choice: { ...empty, type: 'choice', choices: [{ text: 'Jupiter', isCorrect: true }, { text: 'Mars', isCorrect: false }] },
+    true_false: { ...empty, type: 'true_false', isTrue: false },
+    numeric: { ...empty, type: 'numeric', numeric: { answer: 9.8, tolerance: 0.1, unit: 'm/s²' } },
+    short_answer: { ...empty, type: 'short_answer', acceptedAnswers: ['Atlas', 'The Atlas'] },
+    fill_blank: { ...empty, type: 'fill_blank', acceptedAnswers: ['Atlas'] },
+    ordering: { ...empty, type: 'ordering', items: ['First', 'Second', 'Third', 'Fourth'] },
+    matching: { ...empty, type: 'matching', pairs: [{ left: 'Gek', right: 'Traders' }, { left: 'Korvax', right: 'Scientists' }, { left: 'Vy’keen', right: 'Warriors' }] },
+  };
+  const store = (content: QuestionContentFields, prompt: string = content.type) => withDataWrite(context.operations, () => insertQuestion(context.db, {
+    ...sampleQuestion(categoryId, content.type === 'fill_blank' ? 'The ___ guides you.' : prompt), ...content,
+  }));
+  const csrf = { 'x-agt-request': '1' };
+  const check = (token: string, questionId: string, answer: object) => app.inject({ method: 'POST', url: '/api/quiz/check', headers: csrf, payload: { attemptToken: token, questionId, answer } });
+
+  it('stores and reads back the content of every type', async () => {
+    for (const content of Object.values(contents)) {
+      const stored = await store(content, `Round trip ${content.type}`);
+      assert.equal(stored.type, content.type);
+      assert.deepEqual(contentOf(stored), content, content.type);
+      assert.deepEqual(contentOf(getQuestion(context.db, stored.id)!), content);
+    }
+    // Replacing a question may change its type: the old content goes.
+    const question = await store(contents.matching, 'Becomes numeric');
+    const replaced = await withDataWrite(context.operations, () => replaceQuestion(context.db, question.id, 1, {
+      categoryId, prompt: 'Becomes numeric', authorCredit: null, ...contents.numeric,
+    }, 'approved', randomUUID()));
+    assert.ok(replaced);
+    assert.deepEqual(contentOf(getQuestion(context.db, question.id)!), contents.numeric);
+    assert.deepEqual(getQuestion(context.db, question.id)!.matches, []);
+  });
+
+  it('draws every type without its answer key', async () => {
+    const quiz = publicQuiz(context, categoryId, 'all');
+    const body = JSON.stringify(quiz);
+    // Both sides of a Matching question are shown; which goes with which is not.
+    for (const secret of ['isCorrect', 'pairKey', 'correct', '"Atlas"', 'The Atlas', '9.8', 'tolerance', 'isTrue']) {
+      assert.ok(!body.includes(secret), `${secret} must not be public`);
+    }
+    const byType = (type: string) => quiz.questions.find((question) => question.type === type)!;
+    assert.deepEqual(byType('true_false').choices.map((choice) => choice.text), ['True', 'False']);
+    assert.equal(byType('numeric').unit, 'm/s²');
+    assert.deepEqual(byType('numeric').choices, []);
+    assert.deepEqual(byType('short_answer').choices, []);
+    assert.deepEqual(byType('fill_blank').choices, []);
+    assert.equal(byType('matching').choices.length, 3);
+    assert.deepEqual(byType('matching').matches.map((item) => item.text).sort(), ['Scientists', 'Traders', 'Warriors']);
+    for (const question of quiz.questions) assert.equal(question.multiAnswer, false);
+    // Over the HTTP route too: only the declared fields leave the server.
+    const response = await app.inject({ method: 'GET', url: `/api/categories/${categoryId}/quiz?length=all` });
+    for (const question of response.json().questions) {
+      assert.deepEqual(Object.keys(question).sort(), ['authorCredit', 'choices', 'id', 'matches', 'multiAnswer', 'prompt', 'type', 'unit']);
+    }
+  });
+
+  it('never draws the items of an Ordering question already in order, and shuffles both sides of a Matching question', () => {
+    const ordering = approvedQuestions(context.db, categoryId).find((question) => question.type === 'ordering')!;
+    const matching = approvedQuestions(context.db, categoryId).find((question) => question.type === 'matching')!;
+    const inOrder = ordering.choices.map((item) => item.id);
+    // A "random" source that leaves everything where it is: the draw still moves the items.
+    const identity = () => 0.999999;
+    for (const random of [identity, Math.random]) {
+      for (let round = 0; round < 50; round += 1) {
+        const drawn = publicQuiz(context, categoryId, 'all', random).questions.find((question) => question.id === ordering.id)!;
+        assert.notDeepEqual(drawn.choices.map((item) => item.id), inOrder);
+        assert.deepEqual(drawn.choices.map((item) => item.id).sort(), [...inOrder].sort());
+      }
+    }
+    const lefts = new Set<string>();
+    const rights = new Set<string>();
+    for (let round = 0; round < 50; round += 1) {
+      const drawn = publicQuiz(context, categoryId, 'all').questions.find((question) => question.id === matching.id)!;
+      lefts.add(drawn.choices.map((item) => item.id).join());
+      rights.add(drawn.matches.map((item) => item.id).join());
+    }
+    assert.ok(lefts.size > 1 && rights.size > 1, 'both sides are shuffled');
+  });
+
+  it('checks the answer of every type and returns its correct answer', async () => {
+    const quiz = publicQuiz(context, categoryId, 'all');
+    const token = quiz.attempt.token;
+    const stored = (type: string) => getQuestion(context.db, quiz.questions.find((question) => question.type === type)!.id)!;
+
+    const trueFalse = stored('true_false');
+    const falseId = trueFalse.choices[1].id;
+    assert.deepEqual((await check(token, trueFalse.id, { choiceIds: [falseId] })).json(), {
+      questionId: trueFalse.id, correct: true, correctChoiceIds: [falseId], correctOrder: [], correctPairs: [], correctNumber: null, tolerance: null, acceptedAnswers: [],
+    });
+
+    const numeric = stored('numeric');
+    assert.equal((await check(token, numeric.id, { number: 9.75 })).json().correct, true);
+    const far = (await check(token, numeric.id, { number: 10 })).json();
+    assert.equal(far.correct, false);
+    assert.equal(far.correctNumber, 9.8);
+    assert.equal(far.tolerance, 0.1);
+
+    const short = stored('short_answer');
+    assert.equal((await check(token, short.id, { text: ' the atlas ' })).json().correct, true);
+    assert.deepEqual((await check(token, short.id, { text: 'Gek' })).json().acceptedAnswers, ['Atlas', 'The Atlas']);
+
+    const ordering = stored('ordering');
+    const order = ordering.choices.map((item) => item.id);
+    assert.equal((await check(token, ordering.id, { order })).json().correct, true);
+    const reversed = (await check(token, ordering.id, { order: [...order].reverse() })).json();
+    assert.equal(reversed.correct, false);
+    assert.deepEqual(reversed.correctOrder, order);
+
+    const matching = stored('matching');
+    const pairs = matching.choices.map((left) => ({ leftId: left.id, rightId: matching.matches.find((right) => right.pairKey === left.pairKey)!.id }));
+    assert.equal((await check(token, matching.id, { pairs })).json().correct, true);
+    const swapped = [{ ...pairs[0], rightId: pairs[1].rightId }, { ...pairs[1], rightId: pairs[0].rightId }, pairs[2]];
+    const mismatched = (await check(token, matching.id, { pairs: swapped })).json();
+    assert.equal(mismatched.correct, false);
+    assert.deepEqual(mismatched.correctPairs, pairs);
+  });
+
+  it('refuses another type\'s answer field and items the question does not have', async () => {
+    const quiz = publicQuiz(context, categoryId, 'all');
+    const token = quiz.attempt.token;
+    const of = (type: string) => quiz.questions.find((question) => question.type === type)!.id;
+    const refusals: [string, object, string][] = [
+      [of('numeric'), { text: '9.8' }, 'answer.text'],
+      [of('short_answer'), { number: 1 }, 'answer.number'],
+      [of('ordering'), { order: [randomUUID(), randomUUID(), randomUUID(), randomUUID()] }, 'answer.order'],
+      [of('matching'), { pairs: [{ leftId: randomUUID(), rightId: randomUUID() }] }, 'answer.pairs'],
+      [of('choice'), { pairs: [] }, 'answer.pairs'],
+    ];
+    for (const [questionId, answer, field] of refusals) {
+      const response = await check(token, questionId, answer);
+      assert.equal(response.statusCode, 400, field);
+      assert.equal(response.json().error, 'validation_failed');
+      assert.equal(response.json().fields[0].field, field);
+    }
+    // Wrong JSON types fail the schema first (API-10).
+    for (const answer of [{ number: '9.8' }, { text: 5 }, { order: 'a' }, { pairs: [{ leftId: 'a' }] }, { colour: 'red' }]) {
+      assert.equal((await check(token, of('numeric'), answer)).statusCode, 400);
+    }
   });
 });
 
