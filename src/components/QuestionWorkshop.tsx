@@ -6,12 +6,12 @@ import { changeQuestionStatus, createQuestion, deleteQuestion, listQuestions, re
 import { AVAILABLE_QUESTION_TYPES, type QuestionType } from '../lib/questionTypes';
 import { parseNumberInput } from '../lib/numberInput';
 import { moveInList } from '../lib/quizSession';
-import { canAddAcceptedAnswer, canAddChoice, canAddItem, canRemoveAcceptedAnswer, canRemoveChoice, canRemoveItem, choiceLetter, draftBody, draftErrors, draftFromQuestion, emptyDraft, type QuestionDraft } from '../lib/questionForm';
+import { canAddAcceptedAnswer, canAddChoice, canAddItem, canAddPair, canRemoveAcceptedAnswer, canRemoveChoice, canRemoveItem, canRemovePair, choiceLetter, draftBody, draftErrors, draftFromQuestion, emptyDraft, type QuestionDraft } from '../lib/questionForm';
 import { allowedQuestionActions, canChangeCredit, defaultCredit, type QuestionAction } from '../lib/questionRules';
 import { errorsOf, questionLimits, questionNotices, reviewNoteError } from '../lib/validation';
 import { formatTranslation } from '../translations';
 import { matchingAnswer } from '../lib/answerMatching';
-import { BlankedPrompt, isTextType, useAcceptedText, useChoiceText, useNumericKeyText } from './AnswerParts';
+import { BlankedPrompt, isTextType, pairsText, useAcceptedText, useChoiceText, useNumericKeyText } from './AnswerParts';
 import { ConfirmDialog, Dialog } from './Dialog';
 import { formErrors, noFormErrors, SelectField, TextAreaField, TextField } from './Field';
 import { useI18n } from './I18n';
@@ -61,6 +61,7 @@ function QuestionPreview({ draft, credit, categoryName }: { draft: QuestionDraft
   const prompt = draft.prompt.trim();
   const accepted = draft.acceptedAnswers.map((text) => text.trim()).filter(Boolean);
   const items = draft.items.map((text) => text.trim()).filter(Boolean);
+  const pairs = draft.pairs.map((pair) => ({ left: pair.left.trim(), right: pair.right.trim() })).filter((pair) => pair.left || pair.right);
   // #101: True/False shows its two fixed answers; Numeric the answer that counts.
   const choices = draft.type === 'true_false'
     ? [{ text: 'True', isCorrect: draft.isTrue }, { text: 'False', isCorrect: !draft.isTrue }]
@@ -75,7 +76,7 @@ function QuestionPreview({ draft, credit, categoryName }: { draft: QuestionDraft
       <div className="quiz-panel">
         {categoryName && <div className="quiz-meta"><span lang="en">{categoryName}</span></div>}
         <p className="selection-hint">
-          {draft.type === 'ordering' ? t.quiz.putInOrder : draft.type === 'numeric' ? t.quiz.typeNumber : draft.type === 'short_answer' ? t.quiz.typeAnswer : draft.type === 'fill_blank' ? t.quiz.fillBlank : correct > 1 ? t.quiz.selectAll : t.quiz.selectOne}
+          {draft.type === 'ordering' ? t.quiz.putInOrder : draft.type === 'matching' ? t.quiz.matchItems : draft.type === 'numeric' ? t.quiz.typeNumber : draft.type === 'short_answer' ? t.quiz.typeAnswer : draft.type === 'fill_blank' ? t.quiz.fillBlank : correct > 1 ? t.quiz.selectAll : t.quiz.selectOne}
         </p>
         <p className="question-prompt preview-prompt" lang="en">{prompt ? (draft.type === 'fill_blank' ? <BlankedPrompt prompt={prompt} /> : prompt) : t.authoring.previewEmpty}</p>
         {isTextType(draft.type) ? (
@@ -97,6 +98,20 @@ function QuestionPreview({ draft, credit, categoryName }: { draft: QuestionDraft
               ))}
             </ol>
           ) : <p className="preview-number">{t.authoring.previewNoItems}</p>
+        ) : draft.type === 'matching' ? (
+          // #104: each item with its match; players get both sides shuffled.
+          pairs.length ? (
+            <ol className="answer-list">
+              {pairs.map((pair, index) => (
+                <li key={index}>
+                  <span className="answer answer-correct">
+                    <span className="answer-marker" aria-hidden="true">{choiceLetter(index)}</span>
+                    <span className="answer-text" lang="en">{pairsText([{ left: pair.left || '—', right: pair.right || '—' }])}</span>
+                  </span>
+                </li>
+              ))}
+            </ol>
+          ) : <p className="preview-number">{t.authoring.previewNoPairs}</p>
         ) : draft.type === 'numeric' ? (
           <p className="preview-number">
             <CheckCircleIcon />
@@ -147,6 +162,10 @@ function QuestionForm({ member, categories, question, onDone, onBack }: {
     ...Object.fromEntries(draft.choices.map((_, index) => [`choices.${index}`, formatTranslation(t.authoring.answerLabel, { letter: choiceLetter(index) })])),
     ...Object.fromEntries(draft.acceptedAnswers.map((_, index) => [`acceptedAnswers.${index}`, formatTranslation(t.authoring.acceptedLabel, { number: number(index + 1) })])),
     ...Object.fromEntries(draft.items.map((_, index) => [`items.${index}`, formatTranslation(t.authoring.itemLabel, { number: number(index + 1) })])),
+    ...Object.fromEntries(draft.pairs.flatMap((_, index) => [
+      [`pairs.${index}.left`, formatTranslation(t.authoring.itemLabel, { number: number(index + 1) })],
+      [`pairs.${index}.right`, formatTranslation(t.authoring.pairMatchLabel, { number: number(index + 1) })],
+    ])),
   };
   // #102: "Try an answer" shows whether an answer would count, by the rules the server grades with.
   const [tryText, setTryText] = useState('');
@@ -162,6 +181,10 @@ function QuestionForm({ member, categories, question, onDone, onBack }: {
   const changeItem = (index: number, text: string) => setDraft((current) => ({
     ...current,
     items: current.items.map((item, position) => (position === index ? text : item)),
+  }));
+  const changePair = (index: number, update: Partial<QuestionDraft['pairs'][number]>) => setDraft((current) => ({
+    ...current,
+    pairs: current.pairs.map((pair, position) => (position === index ? { ...pair, ...update } : pair)),
   }));
   const changeChoice = (index: number, update: Partial<QuestionDraft['choices'][number]>) => setDraft((current) => ({
     ...current,
@@ -422,6 +445,59 @@ function QuestionForm({ member, categories, question, onDone, onBack }: {
                 )}
               </fieldset>
             )}
+            {draft.type === 'matching' && (
+              <fieldset className="question-choices">
+                <legend>{t.fields.pairs}</legend>
+                <p className="field-help">{t.authoring.pairsHelp}</p>
+                {errors.fields.pairs && <p className="field-error">{errors.fields.pairs}</p>}
+                <ol className="question-choice-list">
+                  {draft.pairs.map((pair, index) => (
+                    <li key={index} className="question-choice question-pair">
+                      <TextField
+                        label={formatTranslation(t.authoring.itemLabel, { number: number(index + 1) })}
+                        value={pair.left}
+                        lang="en"
+                        autoComplete="off"
+                        maxLength={questionLimits.choiceText.max * 2}
+                        onChange={(event) => changePair(index, { left: event.target.value })}
+                        required
+                        error={errors.fields[`pairs.${index}.left`]}
+                      />
+                      <TextField
+                        label={formatTranslation(t.authoring.pairMatchLabel, { number: number(index + 1) })}
+                        value={pair.right}
+                        lang="en"
+                        autoComplete="off"
+                        maxLength={questionLimits.choiceText.max * 2}
+                        onChange={(event) => changePair(index, { right: event.target.value })}
+                        required
+                        error={errors.fields[`pairs.${index}.right`]}
+                      />
+                      {canRemovePair(draft) && (
+                        <div className="question-choice-actions">
+                          <button
+                            className="button button-secondary button-icon"
+                            type="button"
+                            aria-label={formatTranslation(t.authoring.removePair, { number: number(index + 1) })}
+                            title={formatTranslation(t.authoring.removePair, { number: number(index + 1) })}
+                            onClick={() => change({ pairs: draft.pairs.filter((_, position) => position !== index) })}
+                          >
+                            <TrashIcon />
+                          </button>
+                        </div>
+                      )}
+                    </li>
+                  ))}
+                </ol>
+                {canAddPair(draft) && (
+                  <div className="form-actions">
+                    <button className="button button-secondary button-with-icon" type="button" onClick={() => change({ pairs: [...draft.pairs, { left: '', right: '' }] })}>
+                      <PlusIcon />{t.authoring.addPair}
+                    </button>
+                  </div>
+                )}
+              </fieldset>
+            )}
             {draft.type === 'choice' && <fieldset className="question-choices">
               <legend>{t.fields.choices}</legend>
               <p className="field-help" id="question-choices-help">{t.authoring.answersHelp}</p>
@@ -573,6 +649,15 @@ function QuestionCard({ question, member, categoryName, showAuthor, openAction, 
             <li key={index}>
               <span aria-hidden="true">{index + 1}</span>
               <span lang="en">{item}</span>
+            </li>
+          ))}
+        </ol>
+      ) : question.type === 'matching' ? (
+        <ol className="question-card-answers" aria-label={t.authoring.rightPairs}>
+          {question.pairs.map((pair, index) => (
+            <li key={index}>
+              <span aria-hidden="true">{choiceLetter(index)}</span>
+              <span lang="en">{pairsText([pair])}</span>
             </li>
           ))}
         </ol>

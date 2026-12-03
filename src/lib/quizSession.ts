@@ -32,6 +32,8 @@ export interface QuizSession {
   typed: string;
   /** An Ordering question's item IDs in the player's order (#103), starting as drawn. */
   order: readonly string[];
+  /** A Matching question's chosen right-hand item for each left-hand one (#104), by left-hand item ID. */
+  pairs: Readonly<Record<string, string>>;
   /** The answer is locked and its feedback shown. */
   locked: boolean;
   score: number;
@@ -45,7 +47,7 @@ function startOrder(question: PublicQuestion | undefined): string[] {
 }
 
 export function startSession(questions: readonly PublicQuestion[]): QuizSession {
-  return { questions, index: 0, selected: [], typed: '', order: startOrder(questions[0]), locked: false, score: 0, answers: [] };
+  return { questions, index: 0, selected: [], typed: '', order: startOrder(questions[0]), pairs: {}, locked: false, score: 0, answers: [] };
 }
 
 /** `list` with the entry at `from` moved to `to`; the same list when either is out of range. */
@@ -55,6 +57,32 @@ export function moveInList<T>(list: readonly T[], from: number, to: number): T[]
   const [entry] = next.splice(from, 1);
   next.splice(to, 0, entry);
   return next;
+}
+
+/**
+ * `pairs` with `leftId` matched to `rightId` (#104), or unmatched for an empty
+ * `rightId`. A right-hand item is used once: another item it was matched to
+ * loses it.
+ */
+export function matchInPairs(pairs: Readonly<Record<string, string>>, leftId: string, rightId: string): Record<string, string> {
+  const next = Object.fromEntries(Object.entries(pairs).filter(([left, right]) => left !== leftId && right !== rightId));
+  if (rightId) next[leftId] = rightId;
+  return next;
+}
+
+/** A Matching answer once every left-hand item has its match (#104), or null while one has none. */
+export function pairsAnswer(question: Pick<PublicQuestion, 'choices'>, pairs: Readonly<Record<string, string>>): PlayerAnswer | null {
+  if (!question.choices.length || question.choices.some((choice) => !pairs[choice.id])) return null;
+  return { pairs: question.choices.map((choice) => ({ leftId: choice.id, rightId: pairs[choice.id] })) };
+}
+
+/** Matches a Matching question's left-hand item to a right-hand one, or unmatches it (#104); nothing changes once locked. */
+export function matchItem(session: QuizSession, leftId: string, rightId: string): QuizSession {
+  const question = currentQuestion(session);
+  if (!question || session.locked || question.type !== 'matching') return session;
+  if (!question.choices.some((choice) => choice.id === leftId)) return session;
+  if (rightId && !question.matches.some((match) => match.id === rightId)) return session;
+  return { ...session, pairs: matchInPairs(session.pairs, leftId, rightId) };
 }
 
 /**
@@ -165,6 +193,7 @@ export function answerOf(session: QuizSession, decimal: string): PlayerAnswer | 
   if (!question) return null;
   if (isChoiceType(question.type)) return session.selected.length ? { choiceIds: [...session.selected] } : null;
   if (question.type === 'ordering') return { order: [...session.order] };
+  if (question.type === 'matching') return pairsAnswer(question, session.pairs);
   return typedAnswer(question.type, session.typed, decimal);
 }
 
@@ -194,7 +223,7 @@ export function lockAnswer(session: QuizSession, answer: PlayerAnswer, check: An
 /** Moves on after the feedback: the next question, or the results after the last one. */
 export function nextQuestion(session: QuizSession): QuizSession {
   if (!session.locked) return session;
-  return { ...session, index: session.index + 1, selected: [], typed: '', order: startOrder(session.questions[session.index + 1]), locked: false };
+  return { ...session, index: session.index + 1, selected: [], typed: '', order: startOrder(session.questions[session.index + 1]), pairs: {}, locked: false };
 }
 
 /** How a choice is shown once the answer is locked; null before. */
@@ -221,6 +250,18 @@ export function itemPlacement(session: QuizSession, itemId: string): { right: bo
   const position = answer.key.correctOrder.indexOf(itemId);
   if (position < 0) return null;
   return { right: session.order[position] === itemId, position };
+}
+
+/**
+ * Whether a Matching item was matched right once the answer is locked (#104),
+ * with its right match's ID; null before, or for a withdrawn question.
+ */
+export function pairPlacement(session: QuizSession, leftId: string): { right: boolean; matchId: string } | null {
+  const answer = lastAnswer(session);
+  if (!answer || !answer.key) return null;
+  const pair = answer.key.correctPairs.find((candidate) => candidate.leftId === leftId);
+  if (!pair) return null;
+  return { right: session.pairs[leftId] === pair.rightId, matchId: pair.rightId };
 }
 
 export interface QuizResult {
@@ -255,6 +296,9 @@ export interface ReviewItem {
   /** Ordering (#103): the items' texts in the order given, and in the right order. */
   order: string[];
   correctOrder: string[];
+  /** Matching (#104): the pairs' texts as given, and the right ones, in the order of the left-hand items. */
+  pairs: { left: string; right: string }[];
+  correctPairs: { left: string; right: string }[];
   outcome: AnswerOutcome;
 }
 
@@ -270,6 +314,11 @@ export function reviewAnswers(session: QuizSession): ReviewItem[] {
     const texts = (ids: readonly string[]) => question.choices.filter((choice) => ids.includes(choice.id)).map((choice) => choice.text);
     const inOrder = (ids: readonly string[]) => ids.flatMap((id) => question.choices.find((choice) => choice.id === id)?.text ?? []);
     const key = answer.key;
+    const pairTexts = (pairs: readonly { leftId: string; rightId: string }[]) => question.choices.flatMap((choice) => {
+      const pair = pairs.find((candidate) => candidate.leftId === choice.id);
+      const right = pair && question.matches.find((match) => match.id === pair.rightId);
+      return right ? [{ left: choice.text, right: right.text }] : [];
+    });
     return [{
       questionId: question.id,
       type: question.type,
@@ -283,6 +332,8 @@ export function reviewAnswers(session: QuizSession): ReviewItem[] {
       accepted: key?.acceptedAnswers ?? [],
       order: inOrder(answer.answer.order ?? []),
       correctOrder: inOrder(key?.correctOrder ?? []),
+      pairs: pairTexts(answer.answer.pairs ?? []),
+      correctPairs: pairTexts(key?.correctPairs ?? []),
       outcome: answer.outcome,
     }];
   });

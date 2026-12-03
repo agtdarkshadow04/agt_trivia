@@ -27,14 +27,20 @@ export interface QuestionDraft {
   acceptedAnswers: string[];
   /** Ordering (#103): the items, in the right order. */
   items: string[];
+  /** Matching (#104): each left-hand item with its match. */
+  pairs: { left: string; right: string }[];
   authorCredit: string;
+}
+
+function emptyPair() {
+  return { left: '', right: '' };
 }
 
 /** A new question: no category yet, multiple choice with two empty answers, the first one correct. */
 export function emptyDraft(categoryId = '', authorCredit = ''): QuestionDraft {
   return {
     categoryId, prompt: '', type: 'choice', choices: [{ text: '', isCorrect: true }, { text: '', isCorrect: false }],
-    isTrue: true, numericAnswer: '', numericTolerance: '', numericUnit: '', acceptedAnswers: [''], items: ['', '', ''], authorCredit,
+    isTrue: true, numericAnswer: '', numericTolerance: '', numericUnit: '', acceptedAnswers: [''], items: ['', '', ''], pairs: [emptyPair(), emptyPair(), emptyPair()], authorCredit,
   };
 }
 
@@ -51,6 +57,7 @@ export function draftFromQuestion(question: MemberQuestion, decimal: string): Qu
     numericUnit: question.numeric?.unit ?? '',
     acceptedAnswers: question.acceptedAnswers.length ? [...question.acceptedAnswers] : empty.acceptedAnswers,
     items: question.items.length ? [...question.items] : empty.items,
+    pairs: question.pairs.length ? question.pairs.map(({ left, right }) => ({ left, right })) : empty.pairs,
   };
 }
 
@@ -78,6 +85,8 @@ function typeFields(draft: QuestionDraft, decimal: string): Omit<QuestionInput, 
       return { type: draft.type, acceptedAnswers: [...draft.acceptedAnswers] };
     case 'ordering':
       return { type: 'ordering', items: [...draft.items] };
+    case 'matching':
+      return { type: 'matching', pairs: draft.pairs.map(({ left, right }) => ({ left, right })) };
     default:
       return { type: draft.type, choices: draft.choices.map(({ text, isCorrect }) => ({ text, isCorrect })) };
   }
@@ -132,6 +141,14 @@ export function canAddItem(draft: QuestionDraft) {
 
 export function canRemoveItem(draft: QuestionDraft) {
   return draft.items.length > questionLimits.items.min;
+}
+
+export function canAddPair(draft: QuestionDraft) {
+  return draft.pairs.length < questionLimits.pairs.max;
+}
+
+export function canRemovePair(draft: QuestionDraft) {
+  return draft.pairs.length > questionLimits.pairs.min;
 }
 
 /** A, B, C, D: the letters players see before the answers. */
