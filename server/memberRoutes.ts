@@ -3,7 +3,7 @@ import type { AdminMember } from '../src/lib/api.js';
 import type { AppContext } from './context.js';
 import { HttpError } from './http.js';
 import { IamClient, type IamTraveller } from './iam.js';
-import { memberPreferences, updateMemberPreferences } from './leaderboards.js';
+import { memberPreferences, updateMemberPreferences } from './preferences.js';
 import { AdminMemberService, MemberAuthService, type MemberInput, type MemberSessionResult, type MemberUpdate } from './members.js';
 import type { RouteDefinition } from './routes.js';
 import * as S from './schemas.js';
@@ -145,13 +145,13 @@ export const memberRoutes: readonly RouteDefinition[] = [
     writesData: true,
     operationId: 'replaceMemberPreferences',
     tag: 'results',
-    summary: "Change the member's own preferences, such as appearing on leaderboards.",
-    description: 'Any member, for themselves only. Turning `leaderboardOptIn` off takes them off every leaderboard at once (#49). Deprecated response shape: the bare preferences become `{ preferences, notices }` (API-2) in 3.0.0 (#63).',
-    schema: { body: S.MemberPreferences, response: { 200: S.MemberPreferences } },
+    summary: "Change the member's own preferences, such as appearing on the ranked board.",
+    description: 'Any member, for themselves only. Turning `leaderboardOptIn` off takes them off the ranked board at once (#49, #66).',
+    schema: { body: S.MemberPreferences, response: { 200: S.MemberPreferencesResult } },
     handler: (context, request) => {
       const preferences = updateMemberPreferences(context, request.member!.id, request.body as { leaderboardOptIn: boolean });
       request.audit = { targetType: 'member', targetId: request.member!.id, details: { leaderboardOptIn: preferences.leaderboardOptIn } };
-      return preferences;
+      return { preferences, notices: [] };
     },
   },
   {

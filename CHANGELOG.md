@@ -13,6 +13,9 @@ All notable changes to AGT Galactic Trivia are documented in this file. The form
   so every AGT member would get `iam.defaultRole`. See `config.example.yaml`.
 - **`iam.appId`:** a wrong application ID now makes AGT sign-in answer `503 iam_unavailable` and logs a server-log
   error. Check the server log after upgrading if AGT sign-in is on.
+- `config.yaml` may no longer set `leaderboards.enabled` or `leaderboards.size`: the server refuses to start with one
+  line naming the key. Delete the `leaderboards` section (a section whose keys are all commented out is fine). The
+  dashboard's values for them are deleted by a migration.
 
 ### Added
 
@@ -39,10 +42,27 @@ All notable changes to AGT Galactic Trivia are documented in this file. The form
   tiers are matched exactly, so a map of role names like `{ Editor: Editor }` matches nothing.
 - `POST /api/member/password` answers an AGT member with `409 managed_by_iam` instead of `403 forbidden`, as spec
   MEM-6 requires: their password belongs to their AGT account.
+- **Show me on leaderboards** in the account menu is now **Show me publicly**, in every language, and its help says what
+  becomes public: the display name on the ranked board, with the rating, runs and accuracy, while practice scores stay
+  private. The API field keeps its name, `leaderboardOptIn` (#97).
+- **Breaking:** `POST /api/member/questions/{id}/reports` answers `201 { report, notices }` and
+  `PUT /api/member/preferences` answers `200 { preferences, notices }`, like every other create and replace route
+  (API-2). Before, they answered the bare report and the bare preferences, deprecated since 2.2.0 (#63).
 
 ### Deprecated
 
 - `agtSignIn` in `GET /api/settings/public`: read `iam.signIn` instead. It is removed in 4.0.0 (VER-10).
+
+### Removed
+
+- **Breaking:** the per-category **leaderboards** (#49), deprecated since 2.2.0: `GET /api/categories/{id}/leaderboard`,
+  the `leaderboards.enabled` and `leaderboards.size` settings, the `leaderboards` public setting, the
+  `leaderboards_closed` error, the **Leaderboard** button on a category and its `?category=<short name>&view=leaderboard`
+  page (an old link opens the category). The ranked board replaces them (#66), and **Show me on leaderboards** now
+  appears in the account menu only while Ranked mode is on (#96).
+- **Breaking:** saving a result (`POST /api/member/results`) without `attemptToken` is refused with
+  `400 validation_failed` (`attemptToken` `required`). Send the `attempt.token` of the quiz
+  `GET /api/categories/{id}/quiz` drew; it has been deprecated since 2.1.0. The player UI has always sent it (#95).
 
 ### Security
 

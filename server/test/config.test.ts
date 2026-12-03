@@ -29,6 +29,17 @@ describe('config.yaml (CFG-3, CFG-5)', () => {
     assert.throws(() => parseConfig('nonsense: true\n'), /nonsense/);
   });
 
+  it('refuses the removed leaderboards keys, naming them and what replaces them (3.0.0, #96)', () => {
+    assert.throws(() => parseConfig('leaderboards:\n  enabled: true\n  size: 10\n', { source: 'config.yaml' }), (error: unknown) => (
+      error instanceof ConfigError
+        && error.message.startsWith('Invalid config.yaml: leaderboards.enabled, leaderboards.size: removed in 3.0.0')
+        && /delete these keys/.test(error.message) && /ranked\.\*/.test(error.message)
+    ));
+    assert.throws(() => parseConfig('leaderboards: false\n'), /Invalid configuration file: leaderboards: removed in 3\.0\.0/);
+    // A section whose keys are all commented out, as config.example.yaml left them, is fine.
+    assert.equal(parseConfig('leaderboards:\n  # enabled: false\n').server.port, 8082);
+  });
+
   it('rejects an invalid value, naming the key', () => {
     assert.throws(() => parseConfig('server:\n  port: 70000\n'), /server\.port/);
     assert.throws(() => parseConfig('site:\n  supportUrl: ftp://example.com\n'), /site\.supportUrl/);

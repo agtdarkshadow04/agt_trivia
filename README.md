@@ -150,6 +150,9 @@ sudo systemctl restart agt-trivia
 
 The dashboard's header shows the running version.
 
+A `config.yaml` key a major version removed stops the server with one line that names it and says what to do; for
+example 3.0.0 removed the `leaderboards` keys. Delete them and start again.
+
 ### Rolling back
 
 Going back to an older version in place is not possible: once a newer version has migrated the database, an older
@@ -227,8 +230,6 @@ Settings come from three places:
 | `site.supportUrl` | `https://www.nms-agt.com/support` | Support link: an absolute `http:` or `https:` URL |
 | `quiz.shortLength` | `10` | Questions in a short quiz (1–100, fewer than `quiz.longLength`) |
 | `quiz.longLength` | `30` | Questions in a long quiz (2–500, more than `quiz.shortLength`) |
-| `leaderboards.enabled` | `false` | Whether each category has a public [leaderboard](#leaderboards) of the members who chose to appear on it. Deprecated: 3.0.0 removes it |
-| `leaderboards.size` | `10` | How many members a leaderboard shows (3–50). Deprecated: 3.0.0 removes it |
 | `ranked.enabled` | `false` | Whether members can play [ranked runs](#ranked-mode) and the ranked board is public |
 | `ranked.questionsPerRun` | `10` | Questions in a ranked run (3–50) |
 | `ranked.secondsPerQuestion` | `20` | Seconds to answer each ranked question (5–120) |
@@ -363,34 +364,18 @@ number of plays ("Your best: 90% · Plays: 4") on each category they have played
 
 What is stored, per finished quiz: the member, the category (and its name at the time), the quiz length, the score
 and the number of questions, the time it was finished, and for each question whether the answer was right, never the
-answers chosen. Nobody else sees a member's results, not even Moderators or the Admin in the dashboard, except on a
-[leaderboard](#leaderboards) the member chose to appear on; they are in backups like the rest of the data. **Clear
+answers chosen. Nobody else sees a member's results, not even Moderators or the Admin in the dashboard; they are in backups like
+the rest of the data. **Clear
 history** on My scores deletes all of a member's results, and deleting a member deletes theirs. A deleted category's
 results stay in the history under its old name.
-
-### Leaderboards
-
-> **Deprecated since 2.2.0.** The per-category leaderboards and their settings (`leaderboards.enabled`,
-> `leaderboards.size`) still work, and 3.0.0 removes them: the one [ranked board](#ranked-mode) replaces them. **Show me
-> on leaderboards** stays, and also decides who appears on the ranked board.
-
-Leaderboards are off until the Admin turns on `leaderboards.enabled` (Settings tab, or `config.yaml`). Then each
-category's length choice has a **Leaderboard** button (`/?category=<short name>&view=leaderboard`), public like the
-quiz itself. A link to a board while they are off says that leaderboards are turned off.
-
-Only members who turn on **Show me on leaderboards** in their account menu appear, and only by their **display name**,
-with their best percentage and how many results count; turning it off takes them off every board at once. **Their
-display name becomes public**, which the account menu says. Inactive members never appear. A result counts when it had
-at least `quiz.shortLength` questions (every question of a smaller category), whatever the quiz length, and was saved
-from the quiz the server drew (a signed attempt), so hand-made results or very small draws never place anyone. Members
-are ranked by their best percentage, then by more results, then by who reached it first; `leaderboards.size` sets how
-many are shown. To take an unwanted name off the boards, the Admin renames or deactivates the member.
 
 ### Ranked mode
 
 Ranked mode is off by default (`ranked.enabled`). While it is on, signed-in members play **ranked runs**, and one
-public **ranked board** lists the members who turned on **Show me on leaderboards** in their account, which offers it
-while Ranked mode or the per-category leaderboards are on. Practice, the quizzes described above, stays as it is and
+public **ranked board** lists the members who turned on **Show me publicly** in their account, which offers it
+while Ranked mode is on. **Their display name becomes public**, which the account menu says; turning it off takes
+them off the board at once, and inactive members never appear. To take an unwanted name off the board, the Admin
+renames or deactivates the member. Practice, the quizzes described above, stays as it is and
 never counts on the ranked board.
 
 Members open it with **Ranked** in the header (`/?page=ranked`), which shows the rules and their rating. **Start
@@ -494,7 +479,7 @@ Anonymous visitors can still play without an account.
 
 | Role | Can |
 | --- | --- |
-| **Player** | Play, keep a score history, appear on leaderboards if they choose, and report a problem with a question |
+| **Player** | Play, keep a score history, play ranked runs and appear on the ranked board if they choose, and report a problem with a question |
 | **Editor** | What a Player can, plus write questions and submit them, and edit or delete their own until they are approved |
 | **Moderator** | What an Editor can, plus review (approve, reject, edit, unpublish, delete) any question, their own included, handle question reports, and manage the categories |
 
@@ -614,7 +599,7 @@ The server keeps two logs in their own SQLite file, `storage.logDatabaseFile` (`
   - writing, submitting, approving, rejecting, unpublishing and deleting questions;
   - creating, changing and deleting categories, and moving their questions;
   - reporting a question, and resolving or dismissing a report;
-  - saving and clearing score results, and turning **Show me on leaderboards** on or off;
+  - saving and clearing score results, and turning **Show me publicly** on or off;
   - the sheet import, backups downloaded and restores.
 
   Entries name what changed by its ID, its status and the names of the changed fields. Settings changes record the

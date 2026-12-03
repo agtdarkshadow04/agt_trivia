@@ -25,8 +25,8 @@ export interface SubmittedAnswer {
 export interface ResultSubmission {
   categoryId: string;
   length: QuizLength;
-  /** The drawn quiz's signed attempt (#45); optional until 3.0.0, deprecated without. */
-  attemptToken?: string;
+  /** The drawn quiz's signed attempt (#45); required since 3.0.0. */
+  attemptToken: string;
   answers: SubmittedAnswer[];
 }
 
@@ -88,8 +88,8 @@ export class ResultService {
    * approved questions. Returns the stored result and the IDs of the questions
    * that were left out because they are no longer approved.
    *
-   * With an `attemptToken` (#45) the answers must be exactly the attempt's
-   * questions, in the order drawn, for its category and length, within a day;
+   * The `attemptToken` (#45) is required: the answers must be exactly the
+   * attempt's questions, in the order drawn, for its category and length, within a day;
    * an attempt already saved by this member returns that result again
    * (`repeated`), and one saved by another member is a `409 conflict`.
    */
@@ -97,27 +97,24 @@ export class ResultService {
     const categoryId = submission.categoryId.toLowerCase();
     const category = isUuidV4(categoryId) ? getCategory(this.db, categoryId) : null;
     if (!category) throw new HttpError(404, 'not_found', 'No such category.');
-    let attemptId: string | null = null;
-    if (submission.attemptToken !== undefined) {
-      const verified = verifyAttempt(this.db, submission.attemptToken, this.now());
-      if ('problem' in verified) {
-        throw new HttpError(400, 'attempt_invalid', verified.problem === 'expired'
-          ? 'The quiz was drawn more than a day ago; play it again to save a result.'
-          : 'The attempt token was not issued by this server.', { params: { reason: verified.problem } });
-      }
-      const { claims } = verified;
-      const answered = submission.answers.map((answer) => answer.questionId);
-      if (claims.categoryId !== category.id || claims.length !== submission.length
-        || claims.questionCount !== answered.length || claims.questionsDigest !== questionsDigest(answered)) {
-        throw new HttpError(400, 'attempt_invalid', 'The answers are not those of the quiz the attempt was drawn for.', { params: { reason: 'mismatch' } });
-      }
-      const saved = repo.getResultByAttempt(this.db, claims.attemptId);
-      if (saved) {
-        if (saved.memberId !== this.member.id) throw new HttpError(409, 'conflict', 'This quiz attempt was already saved.');
-        return { result: toMemberResult(saved), skippedQuestionIds: [], repeated: true };
-      }
-      attemptId = claims.attemptId;
+    const verified = verifyAttempt(this.db, submission.attemptToken, this.now());
+    if ('problem' in verified) {
+      throw new HttpError(400, 'attempt_invalid', verified.problem === 'expired'
+        ? 'The quiz was drawn more than a day ago; play it again to save a result.'
+        : 'The attempt token was not issued by this server.', { params: { reason: verified.problem } });
     }
+    const { claims } = verified;
+    const answered = submission.answers.map((answer) => answer.questionId);
+    if (claims.categoryId !== category.id || claims.length !== submission.length
+      || claims.questionCount !== answered.length || claims.questionsDigest !== questionsDigest(answered)) {
+      throw new HttpError(400, 'attempt_invalid', 'The answers are not those of the quiz the attempt was drawn for.', { params: { reason: 'mismatch' } });
+    }
+    const saved = repo.getResultByAttempt(this.db, claims.attemptId);
+    if (saved) {
+      if (saved.memberId !== this.member.id) throw new HttpError(409, 'conflict', 'This quiz attempt was already saved.');
+      return { result: toMemberResult(saved), skippedQuestionIds: [], repeated: true };
+    }
+    const attemptId = claims.attemptId;
     const approved = new Map(approvedQuestions(this.db, category.id).map((question) => [question.id, question]));
     const problems: FieldError[] = [];
     if (submission.answers.length === 0) problems.push(fieldError('answers', 'too_few', 'A result needs at least one answer.', { min: 1 }));

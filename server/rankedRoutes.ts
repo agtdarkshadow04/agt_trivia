@@ -96,7 +96,7 @@ export const rankedRoutes: readonly RouteDefinition[] = [
     writesData: false,
     operationId: 'getRankedLeaderboard',
     tag: 'public',
-    summary: 'Read the ranked board of the members who chose to appear on leaderboards.',
+    summary: 'Read the ranked board of the members who chose to appear publicly.',
     description: 'Only while `ranked.enabled` is on (`403 ranked_closed` otherwise). Display names only.',
     schema: { response: { 200: S.RankedLeaderboard } },
     handler: (context) => publicRankedBoard(context),

@@ -56,20 +56,12 @@ Editors write questions and submit them for review; Moderators approve or reject
 - The audit log records each change with the question ID, its status and the names of the changed fields, never the
   question's text or the review note (LOG-14).
 
-## Leaderboards (#49)
+## Member preferences (#49)
 
-**Deprecated since 2.2.0** (#66): the per-category leaderboards below, `leaderboards.enabled`, `leaderboards.size`, the
-`leaderboards` public setting and `403 leaderboards_closed` still work, and 3.0.0 removes them; the ranked board
-(`GET /api/ranked/leaderboard`, see Ranked mode) replaces them. `leaderboardOptIn` stays: it also decides who appears
-on the ranked board.
-
-`GET /api/categories/{id}/leaderboard` is public while `leaderboards.enabled` is on (`403 leaderboards_closed`
-otherwise; `404` for an unknown category). It lists at most `leaderboards.size` active members who chose to appear,
-`{ rank, displayName, bestPercent, plays }` each: nothing else about them, no ID or username (API-3). Only results
-saved with an `attemptToken` (#45) count, of any length with at least `minimumAnswers` answers (`quiz.shortLength`,
-or every approved question of a smaller category; #60). Members rank by their best percentage, then
-by more plays, then by who reached it first. Members choose with `PUT /api/member/preferences`
-(`{ leaderboardOptIn }`, off by default); turning it off takes them off every board at once.
+Members choose with `PUT /api/member/preferences` (`{ leaderboardOptIn }`, off by default; **Show me publicly** in the
+account menu, #97) whether they appear, by display name only, on the ranked board (see Ranked mode); turning it off takes them off it at once. The per-category
+leaderboards (`GET /api/categories/{id}/leaderboard`, the `leaderboards.*` settings, the `leaderboards` public setting
+and `403 leaderboards_closed`), deprecated since 2.2.0, were removed in 3.0.0 (#96).
 
 ## Ranked mode (#66)
 
@@ -89,7 +81,7 @@ left out of its score.
 A correct answer scores 100 points plus a speed bonus of up to 50, falling to 0 at the deadline; each correct answer
 in a row after the first adds 10, up to 50. A member's **rating** is the mean score of their latest
 `ranked.ratingRuns` ended runs, forfeited ones included. `GET /api/ranked/leaderboard` ranks the active members who
-turned on **Show me on leaderboards** by rating, then accuracy, then who reached it first; members with fewer than 3
+turned on **Show me publicly** (`leaderboardOptIn`) by rating, then accuracy, then who reached it first; members with fewer than 3
 ended runs are listed as `provisional`. Display names only (API-3).
 
 ## Question reports (#46)
@@ -136,13 +128,12 @@ played, never a score. The server grades them against the category's approved qu
   the answer is `409 conflict` and nothing is saved.
 - There are 1 to as many answers as the category has approved questions (`answers` `too_few` or `too_many`); an
   unknown category answers `404`.
-- `attemptToken` (#45) is the `attempt.token` of the quiz `GET /api/categories/{id}/quiz` drew: an HMAC the server
+- `attemptToken` (#45, required since 3.0.0; `400 validation_failed` with `attemptToken` `required` without it) is the `attempt.token` of the quiz `GET /api/categories/{id}/quiz` drew: an HMAC the server
   signs with a generated key (`app_secrets`, SEC-8) over the attempt ID, the category, the length, the drawn questions
-  in order and an expiry a day later. Drawing a quiz stores nothing. With the token, the result's `categoryId`,
+  in order and an expiry a day later. Drawing a quiz stores nothing. The result's `categoryId`,
   `length` and question IDs, in the order drawn, must match it (`400 attempt_invalid`, `params.reason` `invalid`,
   `expired` or `mismatch`). An attempt is saved once: sending it again answers `200` with the saved result (and no
-  `skippedQuestionIds`), and another member sending it gets `409 conflict`. **A result without `attemptToken` is
-  deprecated**: it is still graded and saved as before, but 3.0.0 will refuse it (VER-10).
+  `skippedQuestionIds`), and another member sending it gets `409 conflict`.
 
 The audit log records a saved result with its category, length, score and total, never the answers (LOG-14).
 
@@ -165,9 +156,8 @@ twice adds nothing. The audit log records the action, the files and the counts, 
 | Method and path | Purpose |
 | --- | --- |
 | `GET /api/health` | `{ "status": "ok" }` when the server and its database answer (SRV-11) |
-| `GET /api/settings/public` | The settings the player UI needs: `siteTitle`, `supportUrl`, `quizShortLength`, `quizLongLength`, `iam` (`{ signIn }`: AGT sign-in is on and configured, spec IAM-1), `agtSignIn` (the same value; **deprecated** since 3.0.0, removed in 4.0.0: read `iam.signIn`) and `leaderboards` (`leaderboards.enabled`, #49) (CFG-10) |
+| `GET /api/settings/public` | The settings the player UI needs: `siteTitle`, `supportUrl`, `quizShortLength`, `quizLongLength`, `iam` (`{ signIn }`: AGT sign-in is on and configured, spec IAM-1), `agtSignIn` (the same value; **deprecated** since 3.0.0, removed in 4.0.0: read `iam.signIn`) and `ranked` (`ranked.enabled`, #66) (CFG-10). `leaderboards` was removed in 3.0.0 (#96) |
 | `GET /api/categories` | Every category, `[{ id, shortName, name, description, priority, questionCount }]`, lower `priority` first, then by name; `questionCount` counts approved questions. A plain array (API-8) |
-| `GET /api/categories/{id}/leaderboard` | A category's leaderboard while `leaderboards.enabled` is on (#49): `{ category, minimumAnswers, entries: [{ rank, displayName, bestPercent, plays }] }` |
 | `GET /api/categories/{id}/quiz?length=short\|long\|all` | A random quiz: `{ category, length, questions, attempt }`, with `quiz.shortLength`, `quiz.longLength` or all approved questions (fewer when the category has fewer). Each question is `{ id, prompt, choices: [{ id, text }], correctChoiceIds, authorCredit }`, choices shuffled anew for every quiz (each keeps its ID); more than one correct choice makes it a multi-answer question. `attempt` is `{ id, token, expiresAt }`, the signed attempt a member's result sends back (#45). An unknown or malformed `id` answers `404 not_found` |
 | `GET /api/setup/status` | `{ adminExists, setupPasswordConfigured }` (AUTH-5) |
 | `POST /api/setup` | `{ setupPassword, username, password }`: creates the Admin with `AGT_TRIVIA_SETUP_PASSWORD` and signs it in; `201 { username }` |
@@ -181,7 +171,7 @@ twice adds nothing. The audit log records the action, the files and the counts, 
 | `GET /api/member/session` | The signed-in member |
 | `POST /api/member/password` | `{ currentPassword, password }`: changes a local member's password, ends their other sessions; `200` the member. An AGT member gets `409 managed_by_iam` (spec MEM-6) |
 | `GET /api/member/questions` | Questions, newest first: `{ items, nextCursor }` (API-8; `limit`, `cursor`, `status`, `categoryId`, `q` to search the text, `mine=true`). Editors see only their own; Moderators every question. Each is `{ id, categoryId, prompt, status, choices: [{ id, text, isCorrect }], authorCredit, reviewNote, createdBy, createdByName, approvedAt, version, createdAt, updatedAt }` (#19) |
-| `GET /api/member/preferences`, `PUT /api/member/preferences` | The member's own `{ leaderboardOptIn }` (#49); any member, for themselves. **Deprecated:** `PUT` answers the bare preferences; from 3.0.0 it answers `{ preferences, notices }` (API-2, #63) |
+| `GET /api/member/preferences`, `PUT /api/member/preferences` | The member's own `{ leaderboardOptIn }` (#49); any member, for themselves. `GET` answers the preferences, `PUT` answers `{ preferences, notices }` (API-2; the bare preferences before 3.0.0, #63) |
 | `GET /api/member/question-counts` | `{ mine: { draft, pending, approved, rejected }, reviewQueue, openReports }`: the member's own questions by status, and for Moderators the number of pending questions and of open question reports (#46; both `null` for Editors) |
 | `GET /api/member/questions/{id}` | One question. A question an Editor did not write answers `404` |
 | `POST /api/member/questions` | `{ categoryId, prompt, choices: [{ text, isCorrect }], authorCredit? }`: a new draft; `201 { question, notices }` |
@@ -190,7 +180,7 @@ twice adds nothing. The audit log records the action, the files and the counts, 
 | `POST /api/member/questions/{id}/submit` | `{ version }`: draft or rejected → pending; `200` the question |
 | `POST /api/member/questions/{id}/approve` | `{ version }`: pending → approved, in the public quiz (Moderators); `200` the question |
 | `POST /api/member/questions/{id}/reject` | `{ version, reviewNote }`: pending → rejected, with a required note for the author (Moderators); `200` the question |
-| `POST /api/member/questions/{id}/reports` | `{ reason, note }`: reports a problem with an approved question (any member, #46); `201` the report. **Deprecated:** from 3.0.0 it answers `{ report, notices }` (API-2, #63) |
+| `POST /api/member/questions/{id}/reports` | `{ reason, note }`: reports a problem with an approved question (any member, #46); `201 { report, notices }` (API-2; the bare report before 3.0.0, #63) |
 | `GET /api/member/reports` | Question reports, oldest first, as a work queue (an API-8 deviation, #63): `{ items, nextCursor }` ( `status`, `limit`, `cursor`), Moderators only. Each is `{ id, questionId, questionPrompt, questionStatus, categoryId, categoryName, reason, note, status, reportedBy, reportedByName, resolvedByName, resolvedAt, resolutionNote, version, createdAt, updatedAt }` |
 | `POST /api/member/reports/{id}/resolve`, `POST /api/member/reports/{id}/dismiss` | `{ version, resolutionNote }`: closes an open report as `resolved` or `dismissed` (Moderators); `200` the report |
 | `POST /api/member/questions/{id}/unpublish` | `{ version }`: approved → draft (Moderators); `200` the question |
@@ -199,7 +189,7 @@ twice adds nothing. The audit log records the action, the files and the counts, 
 | `PUT /api/member/categories/{id}` | The same fields and `version`: replaces the category; `200 { category, notices }` |
 | `POST /api/member/categories/{id}/move-questions` | `{ targetCategoryId, version }`: moves every question of the category to another one (Moderators, #47); `200 { source, target, moved, notices }` |
 | `DELETE /api/member/categories/{id}?version=` | Deletes a category without questions (`409 category_not_empty` otherwise); `204` |
-| `POST /api/member/results` | `{ categoryId, length, attemptToken, answers: [{ questionId, choiceIds }] }`: grades a finished quiz and saves it in the member's history (#21); `201 { result, skippedQuestionIds, notices }`, or `200` with the saved result when the attempt was already saved (#45; `attemptToken` is optional until 3.0.0, deprecated without). A result is `{ id, categoryId, categoryName, length, score, total, percent, finishedAt }`; `percent` is rounded, but 100 only for a perfect score and 0 only for none right |
+| `POST /api/member/results` | `{ categoryId, length, attemptToken, answers: [{ questionId, choiceIds }] }`: grades a finished quiz and saves it in the member's history (#21); `201 { result, skippedQuestionIds, notices }`, or `200` with the saved result when the attempt was already saved (#45; `attemptToken` is required since 3.0.0). A result is `{ id, categoryId, categoryName, length, score, total, percent, finishedAt }`; `percent` is rounded, but 100 only for a perfect score and 0 only for none right |
 | `GET /api/member/results` | The member's own results, newest first: `{ items, nextCursor }` (API-8; `limit`, `cursor`, `categoryId`) |
 | `DELETE /api/member/results` | Clears the member's own history; `204` |
 | `GET /api/member/stats` | Per category that still exists: `[{ categoryId, categoryName, plays, bestPercent, averagePercent, lastPlayedAt, recentPercents }]`, the most recently played first; percentages are rounded like `percent`; `recentPercents` holds the latest 10 results' percentages, oldest first (#72) |
@@ -259,7 +249,6 @@ and `fields` lists field-level problems, each with a `field` (the request proper
 | `app_access_denied` | 403 | AGT IAM does not authorize the traveller for this app (or gives the tier `NOACCESS` or `NONE`); nothing was created | — |
 | `forbidden` | 403 | The member's role does not allow this (a Player on a question route, an Editor changing an approved question), or an AGT member asks to change a password here | — |
 | `not_found` | 404 | Unknown route, or an unknown or invisible resource | — |
-| `leaderboards_closed` | 403 | A leaderboard while `leaderboards.enabled` is off (#49) | — |
 | `ranked_closed` | 403 | A ranked run or the ranked board while `ranked.enabled` is off (#66) | — |
 | `ranked_unavailable` | 409 | A ranked run cannot start: the included categories have too few approved questions, or too few the member has not seen within `ranked.cooldownDays` (#66) | `{ reason: 'too_few_questions' \| 'cooldown', count }` |
 | `run_not_active` | 409 | The ranked run has ended (#66) | `{ status }` |

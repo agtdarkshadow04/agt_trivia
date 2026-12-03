@@ -119,8 +119,8 @@ function ChangePassword({ onChanged }: { onChanged(member: MemberSession): void 
 }
 
 /**
- * "Show me on leaderboards" (#49): the member's own choice, off until they
- * turn it on, for every public board, the ranked board included (#92);
+ * "Show me publicly" (#49, #97): the member's own choice, off until they
+ * turn it on, for the public ranked board (#66, #92);
  * saved at once, with the outcome in a live region.
  */
 function LeaderboardOptIn() {
@@ -143,7 +143,7 @@ function LeaderboardOptIn() {
     setMessage('');
     setProblem('');
     try {
-      const saved = await setMemberPreferences(next);
+      const { preferences: saved } = await setMemberPreferences(next);
       setOptIn(saved.leaderboardOptIn);
       setMessage(saved.leaderboardOptIn ? t.account.optInOn : t.account.optInOff);
     } catch (cause) {
@@ -173,11 +173,11 @@ function LeaderboardOptIn() {
   );
 }
 
-/** The member menu (#17): who is signed in, leaderboards (#49), the password change and Sign out. */
-export function AccountDialog({ member, leaderboards = false, onClose, onChanged, onSignedOut, returnFocusRef }: {
+/** The member menu (#17): who is signed in, the ranked board's opt-in (#49), the password change and Sign out. */
+export function AccountDialog({ member, rankedBoard = false, onClose, onChanged, onSignedOut, returnFocusRef }: {
   member: MemberSession;
-  /** Any public board, `leaderboards.enabled` (#49) or `ranked.enabled` (#66): offer the opt-in (#92). */
-  leaderboards?: boolean;
+  /** `ranked.enabled` (#66): the ranked board is public, so offer the opt-in (#92). */
+  rankedBoard?: boolean;
   onClose(): void;
   onChanged(member: MemberSession): void;
   onSignedOut(): void;
@@ -202,7 +202,7 @@ export function AccountDialog({ member, leaderboards = false, onClose, onChanged
         {member.username && <div><dt>{t.fields.username}</dt><dd>{member.username}</dd></div>}
         <div><dt>{t.fields.role}</dt><dd>{t.roles[member.role]}</dd></div>
       </dl>
-      {leaderboards && <LeaderboardOptIn />}
+      {rankedBoard && <LeaderboardOptIn />}
       {member.authSource === 'local' ? <ChangePassword onChanged={onChanged} /> : <p className="field-help">{t.account.agtPassword}</p>}
       {signOutError && <p className="error-note" role="alert">{signOutError}</p>}
       <div className="form-actions account-sign-out">

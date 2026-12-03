@@ -66,17 +66,9 @@
 #   # Questions in a long quiz (2-500, more than shortLength).
 #   longLength: 30
 
-# leaderboards:
-#   # Deprecated since 2.2.0, removed in 3.0.0: the ranked board replaces the
-#   # per-category leaderboards (README, Leaderboards).
-#   # Whether each category has a public leaderboard of the members who chose to appear on it.
-#   enabled: false
-#   # How many members a leaderboard shows (3-50).
-#   size: 10
-
 # ranked:
 #   # Ranked mode (README, Ranked mode): timed runs scored on the server, and one
-#   # public board of the members who chose to appear on leaderboards.
+#   # public board of the members who chose to appear on it.
 #   enabled: false
 #   # Questions in a ranked run (3-50).
 #   questionsPerRun: 10

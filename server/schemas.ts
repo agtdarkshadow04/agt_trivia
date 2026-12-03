@@ -50,7 +50,6 @@ export const errorCodes = [
   'iam_timeout',
   'attempt_invalid',
   'report_exists',
-  'leaderboards_closed',
   'ranked_closed',
   'ranked_unavailable',
   'run_not_active',
@@ -90,7 +89,6 @@ export const PublicSettings = object({
     signIn: Type.Boolean({ description: 'Members can sign in with their AGT account: `iam.enabled` is on and AGT IAM is configured (spec IAM-1).' }),
   }, 'AGT sign-in (spec §9.5).'),
   agtSignIn: Type.Boolean({ deprecated: true, description: 'The same as `iam.signIn`. Deprecated since 3.0.0, use `iam.signIn`; removed in 4.0.0 (VER-10).' }),
-  leaderboards: Type.Boolean({ description: '`leaderboards.enabled`: categories have public leaderboards (#49). Deprecated since 2.2.0; removed in 3.0.0 with the per-category boards (#66).' }),
   ranked: Type.Boolean({ description: '`ranked.enabled`: members can play ranked runs, and the ranked board is public (#66).' }),
 }, 'The settings the player UI needs (CFG-10); nothing sensitive.');
 
@@ -134,22 +132,16 @@ export const PublicQuiz = object({
   }, 'The signed attempt of this draw (#45). Nothing is stored when a quiz is drawn.'),
 });
 
-// --- Leaderboards (#49) ---------------------------------------------------------
-
-export const PublicLeaderboard = object({
-  category: PublicCategory,
-  minimumAnswers: Type.Integer({ description: 'Results count from a quiz of any length with at least this many answers: `quiz.shortLength`, or every question of a smaller category.' }),
-  entries: Type.Array(object({
-    rank: Type.Integer({ minimum: 1 }),
-    displayName: Type.String({ description: "The member's display name; nothing else about them." }),
-    bestPercent: Type.Integer({ description: '0 to 100, rounded; 100 only for a perfect score.' }),
-    plays: Type.Integer({ description: 'Their results that count.' }),
-  }), { description: 'At most `leaderboards.size`, best first: by best percentage, then more plays, then who reached it first.' }),
-}, 'A category\'s leaderboard (#49): only active members who chose to appear on it, and only results saved from a signed quiz attempt (#45).');
+// --- Member preferences (#49) ------------------------------------------------
 
 export const MemberPreferences = object({
-  leaderboardOptIn: Type.Boolean({ description: 'Whether the member appears, by display name, on the public leaderboards (#49). Off until they turn it on.' }),
+  leaderboardOptIn: Type.Boolean({ description: '"Show me publicly" (#97): whether the member appears, by display name, on the public ranked board (#49, #66). Off until they turn it on. The field keeps its 2.x name.' }),
 }, "The signed-in member's own preferences.");
+
+export const MemberPreferencesResult = object({
+  preferences: MemberPreferences,
+  notices: Type.Array(Type.Ref('FieldError'), { description: 'Non-blocking warnings (API-2); always empty for preferences.' }),
+}, 'API-2: the preferences after the change (#63).');
 
 // --- Setup and the Admin session (AUTH-3..AUTH-6) --------------------------
 
@@ -511,6 +503,11 @@ export const QuestionReport = object({
   updatedAt: Type.String({ format: 'date-time' }),
 }, "A member's report of a problem with a question (#46).");
 
+export const ReportCreated = object({
+  report: QuestionReport,
+  notices: Type.Array(Type.Ref('FieldError'), { description: 'Non-blocking warnings (API-2); always empty for reports.' }),
+}, 'API-2: the new report (#63).');
+
 export const ReportCreateBody = object({
   reason: Type.String({ maxLength: 32, description: '`wrong_answer`, `unclear`, `typo`, `outdated` or `other`.' }),
   note: Type.String({ maxLength: 2000, description: 'Trimmed; at most 500 characters; required for `other`.' }),
@@ -594,10 +591,10 @@ export const QuizResult = object({
 export const ResultCreateBody = object({
   categoryId: Type.String({ maxLength: 64 }),
   length: QuizLength,
-  attemptToken: Type.Optional(Type.String({
+  attemptToken: Type.String({
     maxLength: 1024,
-    description: "The `attempt.token` of the quiz that was played (#45): the answers must then be exactly its questions, in the order drawn, and the attempt is saved once (sending it again returns `200` with the saved result). A result without it is deprecated and will be refused from 3.0.0.",
-  })),
+    description: "The `attempt.token` of the quiz that was played (#45): the answers must be exactly its questions, in the order drawn, and the attempt is saved once (sending it again returns `200` with the saved result). Required since 3.0.0.",
+  }),
   answers: Type.Array(object({
     questionId: Type.String({ maxLength: 64 }),
     choiceIds: Type.Array(Type.String({ maxLength: 64 }), { maxItems: 4, description: 'The chosen answers; empty counts as wrong.' }),
@@ -721,7 +718,7 @@ export const MyRanked = object({
   runs: Type.Integer({ minimum: 0, description: 'Every ended run.' }),
   provisional: Type.Boolean({ description: 'Fewer than 3 ended runs: listed below the ranked members.' }),
   accuracy: Type.Union([Type.Integer({ minimum: 0, maximum: 100 }), Type.Null()], { description: 'Correct answers in the rated runs, in percent.' }),
-  rank: Type.Union([Type.Integer({ minimum: 1 }), Type.Null()], { description: 'On the ranked board; null when provisional or not shown on leaderboards.' }),
+  rank: Type.Union([Type.Integer({ minimum: 1 }), Type.Null()], { description: 'On the ranked board; null when provisional or not shown publicly.' }),
   activeRunId: Type.Union([Type.String({ format: 'uuid' }), Type.Null()]),
   history: Type.Array(object({
     id: Type.String({ format: 'uuid' }),

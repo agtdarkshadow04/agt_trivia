@@ -13,6 +13,7 @@ import questionReportsMigration from './migrations/0009_question_reports.sql';
 import memberLastSignInMigration from './migrations/0010_member_last_sign_in.sql';
 import leaderboardOptInMigration from './migrations/0011_leaderboard_opt_in.sql';
 import rankedMigration from './migrations/0012_ranked.sql';
+import removeLeaderboardsMigration from './migrations/0013_remove_leaderboards.sql';
 
 /**
  * The SQLite database (DATA-1, DATA-5): one file in `storage.dataDir`, opened
@@ -46,6 +47,7 @@ export const MIGRATIONS: readonly Migration[] = [
   { version: 10, name: '0010_member_last_sign_in', sql: memberLastSignInMigration },
   { version: 11, name: '0011_leaderboard_opt_in', sql: leaderboardOptInMigration },
   { version: 12, name: '0012_ranked', sql: rankedMigration },
+  { version: 13, name: '0013_remove_leaderboards', sql: removeLeaderboardsMigration },
 ];
 
 /** The schema version this build creates and supports. */

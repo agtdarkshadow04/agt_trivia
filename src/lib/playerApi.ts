@@ -1,4 +1,4 @@
-import type { CategoryBody, CategoryStats, MyRanked, RankedLeaderboard, RankedQuestion, RankedRun, ManagedCategory, QuizResultRecord, MemberQuestion, MemberQuestionStatus, MemberSession, PublicCategory, PublicLeaderboard, PublicQuiz, PublicSettings, QuestionBody, QuestionCounts, QuestionPage, QuestionReport, QuizLength } from './api.js';
+import type { CategoryBody, CategoryStats, MyRanked, RankedLeaderboard, RankedQuestion, RankedRun, ManagedCategory, QuizResultRecord, MemberQuestion, MemberQuestionStatus, MemberSession, PublicCategory, PublicQuiz, PublicSettings, QuestionBody, QuestionCounts, QuestionPage, QuestionReport, QuizLength } from './api.js';
 import type { FieldError } from './errors.js';
 import { ApiError, apiRequest } from './client.js';
 
@@ -133,7 +133,7 @@ export const clearResults = () => apiRequest<void>('/api/member/results', { meth
 // --- Question reports (#46) ----------------------------------------------------------
 
 export const reportQuestion = (questionId: string, reason: string, note: string) => (
-  apiRequest<QuestionReport>(`/api/member/questions/${encodeURIComponent(questionId)}/reports`, { method: 'POST', body: { reason, note } })
+  apiRequest<{ report: QuestionReport; notices: FieldError[] }>(`/api/member/questions/${encodeURIComponent(questionId)}/reports`, { method: 'POST', body: { reason, note } })
 );
 
 /** Moderators: the open reports, oldest first. */
@@ -155,14 +155,12 @@ export const moveCategoryQuestions = (id: string, version: number, targetCategor
   )
 );
 
-// --- Leaderboards (#49) --------------------------------------------------------------
-
-export const getLeaderboard = (categoryId: string) => apiRequest<PublicLeaderboard>(`/api/categories/${encodeURIComponent(categoryId)}/leaderboard`);
+// --- Member preferences (#49) --------------------------------------------------------
 
 export const getMemberPreferences = () => apiRequest<{ leaderboardOptIn: boolean }>('/api/member/preferences');
 
 export const setMemberPreferences = (leaderboardOptIn: boolean) => (
-  apiRequest<{ leaderboardOptIn: boolean }>('/api/member/preferences', { method: 'PUT', body: { leaderboardOptIn } })
+  apiRequest<{ preferences: { leaderboardOptIn: boolean }; notices: FieldError[] }>('/api/member/preferences', { method: 'PUT', body: { leaderboardOptIn } })
 );
 
 // --- Ranked mode (#66) ---

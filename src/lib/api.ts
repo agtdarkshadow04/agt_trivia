@@ -93,13 +93,6 @@ export interface PublicQuiz {
   attempt: QuizAttempt;
 }
 
-/** `GET /api/categories/{id}/leaderboard` (#49). */
-export interface PublicLeaderboard {
-  category: PublicCategory;
-  minimumAnswers: number;
-  entries: { rank: number; displayName: string; bestPercent: number; plays: number }[];
-}
-
 /** `GET /api/settings/public` (CFG-10): what the player UI needs, nothing sensitive. */
 export interface PublicSettings {
   siteTitle: string;
@@ -110,8 +103,6 @@ export interface PublicSettings {
   iam: { signIn: boolean };
   /** Deprecated since 3.0.0: the same as `iam.signIn`; removed in 4.0.0 (VER-10). */
   agtSignIn: boolean;
-  /** `leaderboards.enabled` (#49). */
-  leaderboards: boolean;
   /** `ranked.enabled` (#66). */
   ranked: boolean;
 }
