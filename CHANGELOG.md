@@ -16,8 +16,15 @@ All notable changes to AGT Galactic Trivia are documented in this file. The form
 - `config.yaml` may no longer set `leaderboards.enabled` or `leaderboards.size`: the server refuses to start with one
   line naming the key. Delete the `leaderboards` section (a section whose keys are all commented out is fine). The
   dashboard's values for them are deleted by a migration.
+- **Security fix without a deprecation period (VER-10):** the quiz no longer carries `correctChoiceIds`. A client
+  that graded answers itself must check each answer with `POST /api/quiz/check` (#98). Keeping the field would have
+  left every answer readable before answering.
 
 ### Added
+
+- `POST /api/quiz/check` checks one practice answer on the server, for visitors and members alike, and returns the
+  correct answers; it writes nothing and is limited by the new `rateLimits.quizChecks` (600 per 15 minutes) (#98).
+- Quiz questions carry `multiAnswer`, so the player UI still shows checkboxes for a multi-answer question (#98).
 
 - `GET /api/settings/public` returns `iam: { signIn }`, the AGT sign-in flag of AGT Web Application Specification
   7.0.0 (IAM-1).
@@ -66,6 +73,10 @@ All notable changes to AGT Galactic Trivia are documented in this file. The form
 
 ### Security
 
+- **Breaking:** practice answers are checked on the server. `GET /api/categories/{id}/quiz` no longer sends
+  `correctChoiceIds`, which let anyone read every answer in the browser's network tab. **Lock answer** now waits for
+  the check ("Checking your answer…", with a retry when it fails); a question withdrawn during the quiz counts neither
+  right nor wrong (#98).
 - An AGT IAM error answer's `message` and `travellerFound` are never read, logged or passed on; `travellerFound`
   would confirm that an account exists.
 

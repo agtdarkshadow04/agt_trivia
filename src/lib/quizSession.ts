@@ -1,12 +1,24 @@
-import type { PublicQuestion } from './api.js';
-import { isCorrectSelection, rankFor, scorePercent, type Rank } from './quiz.js';
+import type { AnswerCheck, PublicQuestion } from './api.js';
+import { rankFor, scorePercent, type Rank } from './quiz.js';
 
 /**
  * One quiz being played (#16), without a DOM (FE-8): the questions, the
  * current one, the chosen answers, whether they are locked, and the score.
- * Each function returns a new state; components only render it. Anonymous
- * play is graded here, in the browser, as in 1.x.
+ * Each function returns a new state; components only render it. Every answer
+ * is checked on the server when it is locked (#98): the quiz carries no
+ * answer key, and the check's result is kept with the answer.
  */
+
+/** How a locked answer turned out; `withdrawn` when its question was unapproved, moved or deleted meanwhile. */
+export type AnswerOutcome = 'correct' | 'wrong' | 'withdrawn';
+
+export interface LockedAnswer {
+  questionId: string;
+  choiceIds: readonly string[];
+  outcome: AnswerOutcome;
+  /** From the check; empty for a withdrawn question. */
+  correctChoiceIds: readonly string[];
+}
 
 export interface QuizSession {
   questions: readonly PublicQuestion[];
@@ -15,20 +27,26 @@ export interface QuizSession {
   selected: readonly string[];
   /** The answer is locked and its feedback shown. */
   locked: boolean;
-  /** Whether the locked answer was right. */
-  lastCorrect: boolean;
   score: number;
-  /** The locked answers so far, in order: what a member's result sends for grading on the server (#21). */
-  answers: readonly { questionId: string; choiceIds: readonly string[] }[];
+  /** The locked answers so far, in order; a member's result sends their question and choice IDs (#21). */
+  answers: readonly LockedAnswer[];
 }
 
 export function startSession(questions: readonly PublicQuestion[]): QuizSession {
-  return { questions, index: 0, selected: [], locked: false, lastCorrect: false, score: 0, answers: [] };
+  return { questions, index: 0, selected: [], locked: false, score: 0, answers: [] };
 }
 
 /** More than one correct choice: players pick every correct answer (checkboxes). */
 export function isMultiAnswer(question: PublicQuestion) {
-  return question.correctChoiceIds.length > 1;
+  return question.multiAnswer;
+}
+
+/** The current question's locked answer, once there is one. */
+export function lastAnswer(session: QuizSession): LockedAnswer | null {
+  const question = currentQuestion(session);
+  if (!question || !session.locked) return null;
+  const answer = session.answers[session.answers.length - 1];
+  return answer?.questionId === question.id ? answer : null;
 }
 
 export function currentQuestion(session: QuizSession): PublicQuestion | null {
@@ -77,33 +95,43 @@ export function choose(session: QuizSession, choiceId: string, checked = true): 
   return { ...session, selected: checked ? [...others, choiceId] : others };
 }
 
-/** Locks the chosen answers and grades them; nothing happens without a choice. */
-export function lockAnswer(session: QuizSession): QuizSession {
+/**
+ * Locks the chosen answers with the server's check of them (#98), or as
+ * `withdrawn` when the server no longer has the question. Nothing happens
+ * without a choice, or with a check of another question.
+ */
+export function lockAnswer(session: QuizSession, check: AnswerCheck | 'withdrawn'): QuizSession {
   const question = currentQuestion(session);
   if (!question || session.locked || !session.selected.length) return session;
-  const correct = isCorrectSelection(session.selected, question.correctChoiceIds);
+  if (check !== 'withdrawn' && check.questionId !== question.id) return session;
+  const outcome: AnswerOutcome = check === 'withdrawn' ? 'withdrawn' : check.correct ? 'correct' : 'wrong';
   return {
     ...session,
     locked: true,
-    lastCorrect: correct,
-    score: session.score + (correct ? 1 : 0),
-    answers: [...session.answers, { questionId: question.id, choiceIds: [...session.selected] }],
+    score: session.score + (outcome === 'correct' ? 1 : 0),
+    answers: [...session.answers, {
+      questionId: question.id,
+      choiceIds: [...session.selected],
+      outcome,
+      correctChoiceIds: check === 'withdrawn' ? [] : [...check.correctChoiceIds],
+    }],
   };
 }
 
 /** Moves on after the feedback: the next question, or the results after the last one. */
 export function nextQuestion(session: QuizSession): QuizSession {
   if (!session.locked) return session;
-  return { ...session, index: session.index + 1, selected: [], locked: false, lastCorrect: false };
+  return { ...session, index: session.index + 1, selected: [], locked: false };
 }
 
 /** How a choice is shown once the answer is locked; null before. */
 export type ChoiceState = 'correct-chosen' | 'correct-missed' | 'wrong-chosen' | 'other';
 
 export function choiceState(session: QuizSession, choiceId: string): ChoiceState | null {
-  const question = currentQuestion(session);
-  if (!question || !session.locked) return null;
-  const correct = question.correctChoiceIds.includes(choiceId);
+  const answer = lastAnswer(session);
+  // A withdrawn question has no answer key to show.
+  if (!answer || answer.outcome === 'withdrawn') return null;
+  const correct = answer.correctChoiceIds.includes(choiceId);
   const chosen = session.selected.includes(choiceId);
   if (correct) return chosen ? 'correct-chosen' : 'correct-missed';
   return chosen ? 'wrong-chosen' : 'other';
@@ -111,6 +139,7 @@ export function choiceState(session: QuizSession, choiceId: string): ChoiceState
 
 export interface QuizResult {
   score: number;
+  /** The questions played, less those withdrawn meanwhile: they do not count, as in a member's saved result (#21). */
   total: number;
   /** 0 to 100, rounded; 100 only for a perfect score and 0 only for none right (#42). */
   percent: number;
@@ -118,7 +147,7 @@ export interface QuizResult {
 }
 
 export function quizResult(session: QuizSession): QuizResult {
-  const total = session.questions.length;
+  const total = session.questions.length - session.answers.filter((answer) => answer.outcome === 'withdrawn').length;
   return { score: session.score, total, percent: scorePercent(session.score, total), rank: rankFor(session.score, total) };
 }
 
@@ -129,13 +158,13 @@ export interface ReviewItem {
   /** The chosen and the correct answers' texts, in the order they were shown. */
   chosen: string[];
   correct: string[];
-  right: boolean;
+  outcome: AnswerOutcome;
 }
 
 /**
  * Every locked answer with its question, in the order played (#44): what the
  * player chose, the correct answers, and whether it was right. Built from the
- * session alone, so anonymous play can review too; nothing is sent anywhere.
+ * session's checked answers, so anonymous play can review too.
  */
 export function reviewAnswers(session: QuizSession): ReviewItem[] {
   return session.answers.flatMap((answer) => {
@@ -146,8 +175,8 @@ export function reviewAnswers(session: QuizSession): ReviewItem[] {
       questionId: question.id,
       prompt: question.prompt,
       chosen: texts(answer.choiceIds),
-      correct: texts(question.correctChoiceIds),
-      right: isCorrectSelection(answer.choiceIds, question.correctChoiceIds),
+      correct: texts(answer.correctChoiceIds),
+      outcome: answer.outcome,
     }];
   });
 }

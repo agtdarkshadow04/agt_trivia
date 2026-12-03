@@ -37,7 +37,7 @@ export type HttpMethod = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
 /** One OpenAPI tag per route: `public`, `auth`, `admin`, or a resource name (API-11). */
 export type RouteTag = 'public' | 'auth' | 'admin' | 'members' | 'questions' | 'reports' | 'categories' | 'results' | 'ranked';
 /** Rate-limit buckets (SEC-7), each counted separately per route and client address; `rateLimits.*` in config.yaml. */
-export type RateLimitName = 'login' | 'setup' | 'adminUploads';
+export type RateLimitName = 'login' | 'setup' | 'adminUploads' | 'quizChecks';
 
 export interface RouteSchemas {
   params?: TSchema;
@@ -58,7 +58,7 @@ export interface RouteDefinition {
   audit?: boolean;
   /** The body is multipart/form-data that the route reads itself (BAK-1); this is how the OpenAPI document shows its parts. */
   multipart?: { description: string; content: Record<string, { schema: TSchema }> };
-  /** Credential-checking routes are rate limited (SEC-7). */
+  /** Credential-checking routes, and the answer check, are rate limited (SEC-7). */
   rateLimit?: RateLimitName;
   /** Unique camelCase verb + noun (API-11); also the audit `action` (LOG-10). */
   operationId: string;

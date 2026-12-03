@@ -160,6 +160,8 @@ export const ConfigSchema = Type.Object({
     login: rateLimit(10, 15),
     setup: rateLimit(10, 15),
     adminUploads: rateLimit(120, 15),
+    /** Practice answers checked on the server (#98): one per question played. */
+    quizChecks: rateLimit(600, 15),
   }),
   site: group({
     title: fileSetting('site.title'),

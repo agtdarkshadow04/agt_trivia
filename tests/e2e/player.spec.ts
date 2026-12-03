@@ -413,6 +413,62 @@ test('shows a load error with a retry (FE-5)', async ({ page }) => {
   await expect(page.getByRole('heading', { name: 'Choose a category' })).toBeVisible();
 });
 
+test('checks each answer on the server, with a wait, a retry and withdrawn questions (#98)', async ({ page }) => {
+  const watched = await watchPage(page);
+  // The quiz carries no answer key.
+  const quiz = page.waitForResponse((response) => response.url().includes('/quiz?length='));
+  await page.goto('/?category=bio');
+  await page.getByRole('button', { name: /Full quiz/ }).click();
+  expect(await (await quiz).text()).not.toMatch(/correctChoiceIds|isCorrect/);
+
+  // A slow check: the answers and the button wait, and say so.
+  let release: () => void = () => {};
+  const held = new Promise<void>((resolve) => { release = resolve; });
+  let checks = 0;
+  await page.route('**/api/quiz/check', async (route) => {
+    checks += 1;
+    if (checks === 1) {
+      await held;
+      return route.continue();
+    }
+    if (checks === 2) return route.fulfill({ status: 500, contentType: 'application/json', body: JSON.stringify({ error: 'internal', message: 'Boom.' }) });
+    if (checks === 3) return route.continue();
+    // The next question was withdrawn meanwhile.
+    return route.fulfill({ status: 404, contentType: 'application/json', body: JSON.stringify({ error: 'not_found', message: 'Gone.' }) });
+  });
+  await answer(page, true);
+  const status = page.getByRole('status').filter({ hasText: 'Checking your answer…' });
+  await expect(status).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Lock answer' })).toBeDisabled();
+  for (const input of await page.locator('.answer input').all()) await expect(input).toBeDisabled();
+  await page.keyboard.press('b');
+  release();
+  await expect(page.getByRole('status').filter({ hasText: 'Correct!' })).toBeVisible();
+  await expectAccessible(page, 'checked answer');
+  await page.getByRole('button', { name: 'Next question' }).click();
+
+  // A failed check: the error, then Lock answer tries again.
+  await answer(page, false);
+  await expect(page.getByRole('status')).toContainText('The answer could not be checked: Something went wrong on the server. Try again later. Choose Lock answer to try again.');
+  await expect(page.getByRole('button', { name: 'Lock answer' })).toBeEnabled();
+  await expectAccessible(page, 'failed check');
+  await page.getByRole('button', { name: 'Lock answer' }).click();
+  await expect(page.getByRole('status').filter({ hasText: 'Not quite' })).toBeVisible();
+  await page.getByRole('button', { name: 'Next question' }).click();
+
+  // A withdrawn question counts neither right nor wrong.
+  await answer(page, true);
+  await expect(page.getByRole('status').filter({ hasText: 'Not counted' })).toContainText('This question was withdrawn while you played');
+  await expect(page.getByText('Your answer: correct')).toHaveCount(0);
+  await page.getByRole('button', { name: 'View results' }).click();
+  await expect(page.getByRole('img', { name: /^1 of 2 correct/ })).toBeVisible();
+  await page.getByText('Review your answers').click();
+  await expect(page.getByText('Withdrawn: not counted')).toBeVisible();
+  expect(checks).toBe(4);
+  expect(watched.consoleErrors.filter((message) => !/status of (404|500)/.test(message))).toEqual([]);
+  expect(await watched.violations()).toEqual([]);
+});
+
 test('the settings dialog changes the language, time zone and text size (I18N-4, A11Y-2, A11Y-6)', async ({ page }) => {
   await page.goto('/');
   const opener = page.getByRole('button', { name: 'Settings', exact: true });

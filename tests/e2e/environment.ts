@@ -39,6 +39,7 @@ export function prepare(env: NodeJS.ProcessEnv): Record<string, string> {
     'rateLimits:',
     '  login: { max: 1000, windowMinutes: 15 }',
     '  setup: { max: 1000, windowMinutes: 15 }',
+    '  quizChecks: { max: 5000, windowMinutes: 15 }',
     '',
   ].join('\n'));
   return {

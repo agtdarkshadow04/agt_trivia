@@ -216,6 +216,7 @@ Settings come from three places:
 | `rateLimits.login` | 10 per 15 minutes | Admin and member sign-in and both password changes, each counted separately, per client address |
 | `rateLimits.setup` | 10 per 15 minutes | First-run setup, per client address |
 | `rateLimits.adminUploads` | 120 per 15 minutes | Backup previews and restores, and the sheet import, per client address |
+| `rateLimits.quizChecks` | 600 per 15 minutes | Practice answers checked by the server, one per question played, per client address |
 | `iam.baseUrl` | — | The AGT IAM address for [AGT sign-in](#agt-sign-in): `https://`, or `http://` only to localhost |
 | `iam.appId` | — | The App ID AGT IAM registered for this installation |
 | `iam.timeoutSeconds` | `10` | How long an AGT sign-in waits for AGT IAM (1–30) |
@@ -343,7 +344,9 @@ Once an answer is locked in, leaving the quiz before its results (the Categories
 the browser's Back) first asks **Leave this quiz?**: **Keep playing** returns to the question, **Leave quiz** goes
 on and the answers are lost. Reloading or closing the tab gets the browser's own prompt.
 
-Anonymous play happens entirely in the browser and saves nothing. The **Settings** button in the header sets the
+**Lock answer** has the server check the answer (a moment of "Checking your answer…"; if the check fails, the error
+is shown and **Lock answer** tries again), so the correct answers never reach the browser before the player answers.
+A question withdrawn while the quiz is played counts neither right nor wrong. Anonymous play saves nothing. The **Settings** button in the header sets the
 language, the time zone (for the dates in [score history](#score-history)) and the text size (1× to 2×); they are stored in this browser and shared with the admin dashboard. The
 questions and categories themselves stay in English, in every language.
 
@@ -634,6 +637,8 @@ one.
   answer token is stored or logged. `AGT_TRIVIA_IAM_API_KEY` stays in `.env`.
 - Setup, Admin and member sign-in (local and AGT) and both password changes are rate limited (`rateLimits.login`,
   `rateLimits.setup`).
+- The quiz never carries its answers: the server checks each one when it is locked (`rateLimits.quizChecks`), so the
+  answers can't be read from the network traffic before answering.
 - Everything members write is plain text: questions, choices, categories, review notes, report notes and display
   names. It is shown through React's escaping, never as HTML: no Markdown, no links and no images.
 - The [sheet import](#importing-the-google-sheet) accepts only from the Admin two CSV files of at most 1 MiB each,

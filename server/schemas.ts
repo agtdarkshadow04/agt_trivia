@@ -117,9 +117,9 @@ export const PublicQuestion = object({
   id: Type.String({ format: 'uuid' }),
   prompt: Type.String(),
   choices: Type.Array(object({ id: Type.String({ format: 'uuid' }), text: Type.String() }), { description: '2 to 4 answers, shuffled anew for every quiz.' }),
-  correctChoiceIds: Type.Array(Type.String({ format: 'uuid' }), { description: 'One ID, or several for a multi-answer question. Anonymous play is graded in the browser, as in 1.x.' }),
+  multiAnswer: Type.Boolean({ description: 'Whether more than one answer is correct: players pick every correct answer (checkboxes). Which ones only `checkQuizAnswer` says (#98).' }),
   authorCredit: Type.Union([Type.String(), Type.Null()], { description: 'The "Submitted by" credit, or null.' }),
-}, 'An approved question as visitors see it (API-3): never its review note or the members who wrote or approved it.');
+}, 'An approved question as visitors see it (API-3): never its answer key (since 3.0.0, #98), its review note or the members who wrote or approved it.');
 
 export const PublicQuiz = object({
   category: PublicCategory,
@@ -131,6 +131,20 @@ export const PublicQuiz = object({
     expiresAt: Type.String({ format: 'date-time', description: 'After this the result can no longer be saved.' }),
   }, 'The signed attempt of this draw (#45). Nothing is stored when a quiz is drawn.'),
 });
+
+export const AnswerCheckBody = object({
+  attemptToken: Type.String({ maxLength: 1024, description: 'The `attempt.token` of the quiz being played (#45).' }),
+  questionId: Type.String({ maxLength: 64, description: 'A question of that quiz.' }),
+  answer: object({
+    choiceIds: Type.Array(Type.String({ maxLength: 64 }), { maxItems: 4, description: 'The chosen answers; empty, or an answer the question does not have, counts as wrong.' }),
+  }, 'The player\'s answer. The question types of 3.0.0 add their own fields (#100).'),
+});
+
+export const AnswerCheck = object({
+  questionId: Type.String({ format: 'uuid' }),
+  correct: Type.Boolean({ description: 'Whether the answer was right.' }),
+  correctChoiceIds: Type.Array(Type.String({ format: 'uuid' }), { description: 'The correct answers: one, or several for a multi-answer question.' }),
+}, 'One practice answer checked on the server (#98). Nothing is stored.');
 
 // --- Member preferences (#49) ------------------------------------------------
 

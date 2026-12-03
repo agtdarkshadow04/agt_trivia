@@ -51,6 +51,8 @@
 #   setup: { max: 10, windowMinutes: 15 }
 #   # Admin uploads: backup restore (preview and restore) and the sheet import.
 #   adminUploads: { max: 120, windowMinutes: 15 }
+#   # Practice answers checked by the server: one request per question played.
+#   quizChecks: { max: 600, windowMinutes: 15 }
 
 # --- Keys that can also be set in the dashboard ----------------------------
 
