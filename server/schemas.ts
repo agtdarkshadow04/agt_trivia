@@ -763,6 +763,7 @@ export const RankedQuestion = object({
   unit: Type.String({ description: 'A Numeric question\'s unit; empty otherwise.' }),
   multi: Type.Boolean({ description: 'More than one answer is correct.' }),
   servedAt: Type.String({ format: 'date-time' }),
+  limitMs: Type.Integer({ minimum: 1, description: 'This question\'s time limit in milliseconds (#105): `ranked.secondsPerQuestion` times its type\'s factor (1× for choice and True/False, 1.5× for Numeric, 2× for typed, Ordering and Matching answers).' }),
   deadline: Type.String({ format: 'date-time', description: 'The time limit, from the server\'s clock; answers up to 2 seconds later still count.' }),
   remainingMs: Type.Integer({ minimum: 0, description: 'Milliseconds left until the deadline when the server answered, so a timer needs no synchronized clock.' }),
 }, 'Never the correct answers.');

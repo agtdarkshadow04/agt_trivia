@@ -2,7 +2,7 @@ import { type FormEvent, useCallback, useEffect, useId, useRef, useState } from 
 import type { MyRanked, RankedQuestion, RankedRun } from '../lib/api';
 import { ApiError } from '../lib/client';
 import { answerRankedQuestion, getMyRanked, nextRankedQuestion, startRankedRun } from '../lib/playerApi';
-import { RANKED_SCORING, secondsLeft } from '../lib/ranked';
+import { questionLimitMs, RANKED_SCORING, secondsLeft } from '../lib/ranked';
 import { isChoiceType, matchInPairs, moveInList, pairsAnswer, SHORTCUT_COUNT, shortcutIndex, shortcutKeys, typedAnswer } from '../lib/quizSession';
 import type { PlayerAnswer } from '../lib/questionTypes';
 import { isTextType, MatchAnswer, OrderAnswer, QuestionPrompt, TypedAnswer, useChoiceText } from './AnswerParts';
@@ -42,6 +42,11 @@ function RankedIntro({ mine, onStart, onResume, onBoard }: { mine: MyRanked | nu
         )}
       </div>
       {mine && <p>{formatTranslation(t.ranked.intro, { count: number(mine.questionsPerRun), seconds: number(mine.secondsPerQuestion) })}</p>}
+      {/* #105: typed and arranged answers get longer. */}
+      {mine && <p>{formatTranslation(t.ranked.timeByType, {
+        numeric: number(questionLimitMs('numeric', mine.secondsPerQuestion) / 1000),
+        longer: number(questionLimitMs('short_answer', mine.secondsPerQuestion) / 1000),
+      })}</p>}
       <ul className="ranked-rules">
         <li>{t.ranked.ruleFinal}</li>
         <li>{t.ranked.ruleSecret}</li>
@@ -96,7 +101,8 @@ function RankedQuestionView({ run, question, receivedAt, onAnswer, onTimeout }: 
   const [now, setNow] = useState(() => Date.now());
   const inputs = useRef<(HTMLInputElement | null)[]>([]);
   const left = secondsLeft(question.remainingMs, receivedAt, now);
-  const total = run.secondsPerQuestion;
+  // #105: each question has its own limit, from its type.
+  const total = question.limitMs / 1000;
 
   useEffect(() => {
     if (sending) return undefined;

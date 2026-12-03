@@ -43,6 +43,8 @@ export interface RunAnswer {
   categoryId: string | null;
   status: AnswerStatus;
   servedAt: string | null;
+  /** The time limit set when the question was shown (#105); null before. */
+  limitMs: number | null;
   answeredAt: string | null;
   correct: boolean;
   points: number;
@@ -54,6 +56,7 @@ interface AnswerRow {
   category_id: string | null;
   status: AnswerStatus;
   served_at: string | null;
+  limit_ms: number | null;
   answered_at: string | null;
   correct: number;
   points: number;
@@ -83,6 +86,7 @@ function toAnswer(row: AnswerRow): RunAnswer {
     categoryId: row.category_id,
     status: row.status,
     servedAt: row.served_at,
+    limitMs: row.limit_ms,
     answeredAt: row.answered_at,
     correct: row.correct === 1,
     points: row.points,
@@ -139,11 +143,12 @@ export function insertRun(db: Database, input: { memberId: string; secondsPerQue
   return getRun(db, id)!;
 }
 
-export function markServed(db: Database, runId: string, position: number, now = new Date()) {
+/** Shows a question: its time starts, with the limit of its type (#105). */
+export function markServed(db: Database, runId: string, position: number, limitMs: number, now = new Date()) {
   assertDataWrite();
   const at = now.toISOString();
-  db.connection.prepare("UPDATE ranked_answers SET status = 'served', served_at = ?, updated_at = ? WHERE run_id = ? AND position = ? AND status = 'pending'")
-    .run(at, at, runId, position);
+  db.connection.prepare("UPDATE ranked_answers SET status = 'served', served_at = ?, limit_ms = ?, updated_at = ? WHERE run_id = ? AND position = ? AND status = 'pending'")
+    .run(at, limitMs, at, runId, position);
 }
 
 /** Closes a question: answered (with whether it was right and its points), expired or left out. */

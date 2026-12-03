@@ -311,6 +311,82 @@ describe('ranked runs with other question types (#100)', () => {
   });
 });
 
+describe('ranked time limits per question type (#105)', () => {
+  // A base of 20 seconds: Numeric gets 30, Short answer and Ordering 40.
+  const context = testContext(config());
+  const byPrompt = new Map<string, Question>();
+  before(async () => {
+    await withDataWrite(context.operations, () => {
+      const category = insertCategory(context.db, { shortName: 'timed', name: 'Timed', description: 'd', priority: 5 });
+      const empty = { choices: [] };
+      for (const question of [
+        sampleQuestion(category.id, 'Gravity?', { ...empty, type: 'numeric', numeric: { answer: 9.8, tolerance: 0.1, unit: 'm/s²' } }),
+        sampleQuestion(category.id, 'Guide?', { ...empty, type: 'short_answer', acceptedAnswers: ['Atlas'] }),
+        sampleQuestion(category.id, 'Order?', { ...empty, type: 'ordering', items: ['One', 'Two', 'Three'] }),
+      ]) {
+        const stored = insertQuestion(context.db, question);
+        byPrompt.set(stored.prompt, stored);
+      }
+    });
+    for (const name of ['l.limits', 'l.left', 'l.old']) await createMember(context, name);
+  });
+  after(() => context.close());
+
+  const limits: Record<string, number> = { numeric: 30_000, short_answer: 40_000, ordering: 40_000 };
+  const rightAnswer = (question: Question) => (question.type === 'numeric' ? { number: 9.8 }
+    : question.type === 'short_answer' ? { text: 'Atlas' }
+      : { order: question.choices.map((item) => item.id) });
+  const storedLimit = (runId: string, position: number) => (context.db.connection
+    .prepare('SELECT limit_ms AS limitMs FROM ranked_answers WHERE run_id = ? AND position = ?').get(runId, position) as { limitMs: number | null }).limitMs;
+
+  it('gives each question its type\'s limit, stores it when shown, and scores speed against it', async () => {
+    const { write, advance } = clocked(context, 'l.limits');
+    const run = await write((ranked) => ranked.start());
+    for (let position = 0; position < 3; position += 1) {
+      assert.equal(storedLimit(run.id, position), null, 'no limit before the question is shown');
+      const { question } = await write((ranked) => ranked.next(run.id));
+      const stored = byPrompt.get(question!.prompt)!;
+      const limitMs = limits[stored.type];
+      assert.equal(question!.limitMs, limitMs, stored.type);
+      assert.equal(Date.parse(question!.deadline) - Date.parse(question!.servedAt), limitMs);
+      assert.equal(question!.remainingMs, limitMs);
+      assert.equal(storedLimit(run.id, position), limitMs);
+      // Three quarters of its own limit: in time even past the base 20 seconds, with a quarter of the speed bonus.
+      advance(limitMs * 0.75);
+      const shownAgain = await write((ranked) => ranked.next(run.id));
+      assert.equal(shownAgain.question!.limitMs, limitMs, 'shown again with the same limit');
+      assert.equal(shownAgain.question!.remainingMs, limitMs / 4);
+      const answered = await write((ranked) => ranked.answer(run.id, position, rightAnswer(stored)));
+      assert.equal(answered.late, false, stored.type);
+    }
+    const { totals } = await write((ranked) => ranked.get(run.id));
+    assert.equal(totals!.correctCount, 3);
+    // 3 × (100 + 50 × ¼, rounded) and the streak bonus of 10 + 20.
+    assert.equal(totals!.score, 3 * 113 + 30);
+  });
+
+  it('closes a run left before its first question only once every question\'s own limit has run out', async () => {
+    const { clock, write } = clocked(context, 'l.left');
+    const run = await write((ranked) => ranked.start());
+    const started = clock.now.getTime();
+    const end = started + 30_000 + 40_000 + 40_000 + 3 * 2_000;
+    assert.equal(abandonedRuns(context, new Date(end)).length, 0, 'not before the longer limits have run out');
+    assert.deepEqual(abandonedRuns(context, new Date(end + 1)).map((entry) => entry.id), [run.id]);
+  });
+
+  it('keeps the base limit for a question shown before limits were stored', async () => {
+    const { write, advance } = clocked(context, 'l.old');
+    const run = await write((ranked) => ranked.start());
+    await write((ranked) => ranked.next(run.id));
+    context.db.connection.prepare('UPDATE ranked_answers SET limit_ms = NULL WHERE run_id = ? AND position = 0').run(run.id);
+    const { question } = await write((ranked) => ranked.next(run.id));
+    assert.equal(question!.limitMs, 20_000);
+    advance(25_000);
+    const answered = await write((ranked) => ranked.answer(run.id, 0, rightAnswer(byPrompt.get(question!.prompt)!)));
+    assert.equal(answered.late, true, 'late against the base limit');
+  });
+});
+
 describe('abandoned ranked runs (#99)', () => {
   // 3 questions of 20 seconds: each gets 22 seconds with the allowance.
   const context = testContext(config());

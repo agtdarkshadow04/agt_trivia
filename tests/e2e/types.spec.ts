@@ -229,6 +229,7 @@ test('a ranked run takes a True/False and a Numeric answer', async ({ page }) =>
   try {
     await signIn(page);
     await page.goto('/?page=ranked');
+    await expect(page.getByText('Number questions get 90 seconds, and typed, ordering and matching questions 120 seconds.')).toBeVisible();
     await page.getByRole('button', { name: 'Start ranked run' }).click();
     for (let number = 1; number <= 3; number += 1) {
       await expect(page.getByText(`Question ${number} of 3`)).toBeVisible();
@@ -237,8 +238,11 @@ test('a ranked run takes a True/False and a Numeric answer', async ({ page }) =>
         await expect(page.getByText('Type a number', { exact: true })).toBeVisible();
         await expect(page.getByRole('button', { name: 'Submit answer' })).toBeDisabled();
         await expectAccessible(page, 'ranked Numeric question');
+        // #105: a Numeric question gets 1.5 × the 60-second base.
+        await expect(page.locator('.ranked-timer progress')).toHaveAttribute('max', '90');
       } else {
         await expect(page.getByRole('radio', { name: 'False' })).toBeVisible();
+        await expect(page.locator('.ranked-timer progress')).toHaveAttribute('max', '60');
       }
       await answerShown(page, '9.8', 'Submit answer', /^Your answer/);
     }

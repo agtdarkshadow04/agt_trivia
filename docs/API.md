@@ -73,11 +73,13 @@ includes (`categories.ranked`, on for every category until the Admin leaves it o
 random order, leaving out those the member was shown within `ranked.cooldownDays` (`409 ranked_unavailable` with
 `reason` `too_few_questions` or `cooldown`). A member has one active run; starting another forfeits it.
 
-`POST …/next` shows the current question with its `deadline` (`ranked.secondsPerQuestion` from when the server first
-showed it; asking again shows it again with the same deadline). `POST …/answers` takes the first answer to the
+`POST …/next` shows the current question with its `limitMs` and `deadline` (#105: the question's limit from when the
+server first showed it, which is `ranked.secondsPerQuestion` times its type's factor: 1× for multiple choice and
+True/False, 1.5× for Numeric, 2× for Short answer, Fill in the blank, Ordering and Matching; the limit is stored when
+the question is shown, and asking again shows it again with the same deadline). `POST …/answers` takes the first answer to the
 question being shown (`409 question_not_current` for any other). An answer more than 2 seconds after the deadline is
 `late` and scores nothing; unanswered questions expire. A run whose time has run out (from the question last shown,
-or from the start, every remaining question's `ranked.secondsPerQuestion` plus the 2 seconds) is finished by the
+or from the start, every remaining question's own limit plus the 2 seconds) is finished by the
 server: a background job closes it within a minute, and `POST …/next` answers it with `question: null` and the
 totals (#99). **No response says whether an answer was right or what the
 correct one is**, and `totals` appear only once the run has ended. A question unapproved or deleted during the run is
@@ -242,7 +244,7 @@ twice adds nothing. The audit log records the action, the files and the counts, 
 | `DELETE /api/member/results` | Clears the member's own history; `204` |
 | `GET /api/member/stats` | Per category that still exists: `[{ categoryId, categoryName, plays, bestPercent, averagePercent, lastPlayedAt, recentPercents }]`, the most recently played first; percentages are rounded like `percent`; `recentPercents` holds the latest 10 results' percentages, oldest first (#72) |
 | `POST /api/member/ranked/runs` | Starts a ranked run, forfeiting the member's open one (#66); `201 { run, notices }` |
-| `POST /api/member/ranked/runs/{id}/next` | Shows the current question and records when; `200 { run, question }` with `question` `{ position, type, prompt, choices: [{ id, text }], matches, unit, multi, servedAt, deadline, remainingMs }`, or null once the run has finished |
+| `POST /api/member/ranked/runs/{id}/next` | Shows the current question and records when; `200 { run, question }` with `question` `{ position, type, prompt, choices: [{ id, text }], matches, unit, multi, servedAt, limitMs, deadline, remainingMs }`, or null once the run has finished |
 | `POST /api/member/ranked/runs/{id}/answers` | `{ position, choiceIds }` (or the answer field of the question's type, required): answers the question being shown; `200 { run, late }`, never whether it was right |
 | `GET /api/member/ranked/runs/{id}` | One of the member's runs: `{ id, status, questionCount, secondsPerQuestion, closedCount, startedAt, finishedAt, totals }`; `totals` (`{ score, correctCount, countedCount, averageAnswerMs, rating, ratingChange }`) only once ended |
 | `GET /api/member/ranked/me` | `{ enabled, questionsPerRun, secondsPerQuestion, rating, runs, provisional, accuracy, rank, activeRunId, history }`: the member's own rating and latest 20 ended runs (totals only) |
