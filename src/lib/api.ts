@@ -181,6 +181,8 @@ export interface QuestionReport {
   categoryName: string;
   reason: ReportReason;
   note: string;
+  /** With `answer_should_count` (#102): the answer the member typed; empty otherwise. */
+  answer: string;
   status: ReportStatus;
   /** The reporting member, or null once deleted. */
   reportedBy: string | null;

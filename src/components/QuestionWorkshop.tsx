@@ -5,11 +5,12 @@ import { fieldErrorText, type FieldError } from '../lib/errors';
 import { changeQuestionStatus, createQuestion, deleteQuestion, listQuestions, rejectQuestion, replaceQuestion } from '../lib/playerApi';
 import { AVAILABLE_QUESTION_TYPES, type QuestionType } from '../lib/questionTypes';
 import { parseNumberInput } from '../lib/numberInput';
-import { canAddChoice, canRemoveChoice, choiceLetter, draftBody, draftErrors, draftFromQuestion, emptyDraft, type QuestionDraft } from '../lib/questionForm';
+import { canAddAcceptedAnswer, canAddChoice, canRemoveAcceptedAnswer, canRemoveChoice, choiceLetter, draftBody, draftErrors, draftFromQuestion, emptyDraft, type QuestionDraft } from '../lib/questionForm';
 import { allowedQuestionActions, canChangeCredit, defaultCredit, type QuestionAction } from '../lib/questionRules';
 import { errorsOf, questionLimits, questionNotices, reviewNoteError } from '../lib/validation';
 import { formatTranslation } from '../translations';
-import { useChoiceText, useNumericKeyText } from './AnswerParts';
+import { matchingAnswer } from '../lib/answerMatching';
+import { BlankedPrompt, isTextType, useAcceptedText, useChoiceText, useNumericKeyText } from './AnswerParts';
 import { ConfirmDialog, Dialog } from './Dialog';
 import { formErrors, noFormErrors, SelectField, TextAreaField, TextField } from './Field';
 import { useI18n } from './I18n';
@@ -55,7 +56,9 @@ function QuestionPreview({ draft, credit, categoryName }: { draft: QuestionDraft
   const { t, decimal } = useI18n();
   const choiceText = useChoiceText();
   const numericKeyText = useNumericKeyText();
+  const acceptedText = useAcceptedText();
   const prompt = draft.prompt.trim();
+  const accepted = draft.acceptedAnswers.map((text) => text.trim()).filter(Boolean);
   // #101: True/False shows its two fixed answers; Numeric the answer that counts.
   const choices = draft.type === 'true_false'
     ? [{ text: 'True', isCorrect: draft.isTrue }, { text: 'False', isCorrect: !draft.isTrue }]
@@ -69,9 +72,16 @@ function QuestionPreview({ draft, credit, categoryName }: { draft: QuestionDraft
       <p className="preview-intro">{t.authoring.previewText}</p>
       <div className="quiz-panel">
         {categoryName && <div className="quiz-meta"><span lang="en">{categoryName}</span></div>}
-        <p className="selection-hint">{draft.type === 'numeric' ? t.quiz.typeNumber : correct > 1 ? t.quiz.selectAll : t.quiz.selectOne}</p>
-        <p className="question-prompt preview-prompt" lang="en">{prompt || t.authoring.previewEmpty}</p>
-        {draft.type === 'numeric' ? (
+        <p className="selection-hint">
+          {draft.type === 'numeric' ? t.quiz.typeNumber : draft.type === 'short_answer' ? t.quiz.typeAnswer : draft.type === 'fill_blank' ? t.quiz.fillBlank : correct > 1 ? t.quiz.selectAll : t.quiz.selectOne}
+        </p>
+        <p className="question-prompt preview-prompt" lang="en">{prompt ? (draft.type === 'fill_blank' ? <BlankedPrompt prompt={prompt} /> : prompt) : t.authoring.previewEmpty}</p>
+        {isTextType(draft.type) ? (
+          <p className="preview-number">
+            <CheckCircleIcon />
+            <span lang="en">{accepted.length ? acceptedText(accepted) : t.authoring.previewNoAccepted}</span>
+          </p>
+        ) : draft.type === 'numeric' ? (
           <p className="preview-number">
             <CheckCircleIcon />
             {answer === null || tolerance === null ? t.authoring.previewNoNumber : numericKeyText({ answer, tolerance }, draft.numericUnit.trim())}
@@ -109,7 +119,7 @@ function QuestionForm({ member, categories, question, onDone, onBack }: {
   onDone(question: MemberQuestion, message: string, notices: FieldError[]): void;
   onBack(): void;
 }) {
-  const { t, decimal } = useI18n();
+  const { t, decimal, number } = useI18n();
   const heading = useViewHeading(question ? `edit:${question.id}` : 'new-question');
   const withCredit = canChangeCredit(member.role);
   const ownCredit = defaultCredit(member.displayName, questionLimits.authorCredit.max) ?? '';
@@ -119,11 +129,19 @@ function QuestionForm({ member, categories, question, onDone, onBack }: {
   const maySubmit = question === null || allowedQuestionActions(member, question).includes('submit');
   const labels: Record<string, string> = {
     ...Object.fromEntries(draft.choices.map((_, index) => [`choices.${index}`, formatTranslation(t.authoring.answerLabel, { letter: choiceLetter(index) })])),
+    ...Object.fromEntries(draft.acceptedAnswers.map((_, index) => [`acceptedAnswers.${index}`, formatTranslation(t.authoring.acceptedLabel, { number: number(index + 1) })])),
   };
+  // #102: "Try an answer" shows whether an answer would count, by the rules the server grades with.
+  const [tryText, setTryText] = useState('');
+  const tried = tryText.trim() ? matchingAnswer(tryText, draft.acceptedAnswers.filter((text) => text.trim())) : null;
   const notices = questionNotices(draft);
   const categoryName = categories.find((category) => category.id === draft.categoryId)?.name ?? '';
 
   const change = (update: Partial<QuestionDraft>) => setDraft((current) => ({ ...current, ...update }));
+  const changeAccepted = (index: number, text: string) => setDraft((current) => ({
+    ...current,
+    acceptedAnswers: current.acceptedAnswers.map((answer, position) => (position === index ? text : answer)),
+  }));
   const changeChoice = (index: number, update: Partial<QuestionDraft['choices'][number]>) => setDraft((current) => ({
     ...current,
     choices: current.choices.map((choice, position) => (position === index ? { ...choice, ...update } : choice)),
@@ -188,7 +206,9 @@ function QuestionForm({ member, categories, question, onDone, onBack }: {
               lang="en"
               onChange={(event) => change({ prompt: event.target.value })}
               required
-              help={notices.length ? formatTranslation(t.fieldErrors.too_many_words, { field: t.fields.prompt, max: questionLimits.promptWords, count: notices[0].params?.count ?? 0 }) : t.authoring.promptHelp}
+              help={notices.length
+                ? formatTranslation(t.fieldErrors.too_many_words, { field: t.fields.prompt, max: questionLimits.promptWords, count: notices[0].params?.count ?? 0 })
+                : draft.type === 'fill_blank' ? t.authoring.blankHelp : t.authoring.promptHelp}
               error={errors.fields.prompt}
             />
             <fieldset className="question-type">
@@ -250,6 +270,69 @@ function QuestionForm({ member, categories, question, onDone, onBack }: {
                   help={t.authoring.numericUnitHelp}
                   error={errors.fields['numeric.unit']}
                 />
+              </fieldset>
+            )}
+            {isTextType(draft.type) && (
+              <fieldset className="question-choices">
+                <legend>{t.fields.acceptedAnswers}</legend>
+                <p className="field-help">{t.authoring.acceptedHelp}</p>
+                {errors.fields.acceptedAnswers && <p className="field-error">{errors.fields.acceptedAnswers}</p>}
+                <ol className="question-choice-list">
+                  {draft.acceptedAnswers.map((answer, index) => {
+                    const label = formatTranslation(t.authoring.acceptedLabel, { number: number(index + 1) });
+                    return (
+                      <li key={index} className="question-choice">
+                        <TextField
+                          label={label}
+                          value={answer}
+                          lang="en"
+                          autoComplete="off"
+                          maxLength={questionLimits.choiceText.max * 2}
+                          onChange={(event) => changeAccepted(index, event.target.value)}
+                          required={index === 0}
+                          error={errors.fields[`acceptedAnswers.${index}`]}
+                        />
+                        {canRemoveAcceptedAnswer(draft) && (
+                          <div className="question-choice-actions">
+                            <button
+                              className="button button-secondary button-icon"
+                              type="button"
+                              aria-label={formatTranslation(t.authoring.removeAccepted, { number: number(index + 1) })}
+                              title={formatTranslation(t.authoring.removeAccepted, { number: number(index + 1) })}
+                              onClick={() => change({ acceptedAnswers: draft.acceptedAnswers.filter((_, position) => position !== index) })}
+                            >
+                              <TrashIcon />
+                            </button>
+                          </div>
+                        )}
+                      </li>
+                    );
+                  })}
+                </ol>
+                {canAddAcceptedAnswer(draft) && (
+                  <div className="form-actions">
+                    <button className="button button-secondary button-with-icon" type="button" onClick={() => change({ acceptedAnswers: [...draft.acceptedAnswers, ''] })}>
+                      <PlusIcon />{t.authoring.addAccepted}
+                    </button>
+                  </div>
+                )}
+                <div className="answer-try">
+                  <TextField
+                    label={t.authoring.tryLabel}
+                    value={tryText}
+                    lang="en"
+                    autoComplete="off"
+                    spellCheck={false}
+                    maxLength={questionLimits.choiceText.max}
+                    help={t.authoring.tryHelp}
+                    onChange={(event) => setTryText(event.target.value)}
+                  />
+                  <p className="answer-try-result" role="status">
+                    {tryText.trim() && (tried !== null
+                      ? <span className="answer-state answer-state-correct"><CheckCircleIcon />{formatTranslation(t.authoring.tryAccepted, { answer: tried })}</span>
+                      : <span className="answer-state answer-state-wrong"><XCircleIcon />{t.authoring.tryRejected}</span>)}
+                  </p>
+                </div>
               </fieldset>
             )}
             {draft.type === 'choice' && <fieldset className="question-choices">
@@ -380,6 +463,7 @@ function QuestionCard({ question, member, categoryName, showAuthor, openAction, 
   const id = useId();
   const choiceText = useChoiceText();
   const numericKeyText = useNumericKeyText();
+  const acceptedText = useAcceptedText();
   const actions = allowedQuestionActions(member, question);
   // #101: a True/False question shows its two answers, a Numeric one its answer and range.
   const choices = question.type === 'true_false'
@@ -393,8 +477,10 @@ function QuestionCard({ question, member, categoryName, showAuthor, openAction, 
         {showAuthor && <span>{question.createdByName ? formatTranslation(t.authoring.writtenBy, { name: question.createdByName }) : t.authoring.noAuthor}</span>}
       </div>
       <p className="question-card-type">{t.authoring.types[question.type as keyof typeof t.authoring.types] ?? question.type}</p>
-      <h2 id={`${id}-prompt`} className="question-card-prompt" lang="en">{question.prompt}</h2>
-      {question.numeric ? (
+      <h2 id={`${id}-prompt`} className="question-card-prompt" lang="en">{question.type === 'fill_blank' ? <BlankedPrompt prompt={question.prompt} /> : question.prompt}</h2>
+      {isTextType(question.type) ? (
+        <p className="question-card-number" lang="en">{acceptedText(question.acceptedAnswers)}</p>
+      ) : question.numeric ? (
         <p className="question-card-number">{numericKeyText(question.numeric, question.numeric.unit)}</p>
       ) : (
         <ol className="question-card-answers">

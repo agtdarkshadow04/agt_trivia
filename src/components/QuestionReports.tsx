@@ -14,7 +14,12 @@ import { CheckCircleIcon, FlagIcon, XCircleIcon } from './Icons';
  * Moderators' list on the review page, where they resolve or dismiss reports.
  */
 
-function ReportDialog({ questionId, onSent, onCancel }: { questionId: string; onSent(): void; onCancel(): void }) {
+/**
+ * The report form. With `answer`, the wrong answer a member typed for a Short
+ * answer or Fill in the blank question (#102), it offers "My answer should
+ * have counted", which sends that answer with the report.
+ */
+function ReportDialog({ questionId, answer, onSent, onCancel }: { questionId: string; answer: string; onSent(): void; onCancel(): void }) {
   const { t } = useI18n();
   const [reason, setReason] = useState('');
   const [note, setNote] = useState('');
@@ -25,12 +30,13 @@ function ReportDialog({ questionId, onSent, onCancel }: { questionId: string; on
   async function submit(event: FormEvent) {
     event.preventDefault();
     // FE-6: the server's own rules first.
-    const problems = reportInputErrors({ reason, note });
+    const sentAnswer = reason === 'answer_should_count' ? answer : '';
+    const problems = reportInputErrors({ reason, note, answer: sentAnswer });
     setErrors(formErrors(problems, t));
     if (problems.length) return;
     setBusy(true);
     try {
-      await reportQuestion(questionId, reason, note);
+      await reportQuestion(questionId, reason, note, sentAnswer);
       onSent();
     } catch (cause) {
       setErrors(formErrors(cause, t));
@@ -54,8 +60,15 @@ function ReportDialog({ questionId, onSent, onCancel }: { questionId: string; on
       <form id={formId} className="stack-form" noValidate onSubmit={(event) => void submit(event)}>
         <SelectField label={t.fields.reason} value={reason} required onChange={(event) => setReason(event.target.value)} error={errors.fields.reason}>
           <option value="">{t.reports.chooseReason}</option>
-          {REPORT_REASONS.map((value) => <option key={value} value={value}>{t.reports.reasons[value]}</option>)}
+          {REPORT_REASONS.filter((value) => value !== 'answer_should_count' || answer).map((value) => <option key={value} value={value}>{t.reports.reasons[value]}</option>)}
         </SelectField>
+        {reason === 'answer_should_count' && (
+          <div className="question-note">
+            <strong>{t.reports.yourAnswer}</strong>
+            <p lang="en">{answer}</p>
+          </div>
+        )}
+        {errors.fields.answer && <p className="field-error">{errors.fields.answer}</p>}
         <TextAreaField
           label={t.fields.note}
           value={note}
@@ -73,9 +86,10 @@ function ReportDialog({ questionId, onSent, onCancel }: { questionId: string; on
 /**
  * "Report a problem" for one question, with its dialog and a thank-you in a
  * live region once sent. Only for signed-in members: callers leave it out
- * for visitors, who would need ALTCHA (ALT-1).
+ * for visitors, who would need ALTCHA (ALT-1). `answer` is a wrong typed
+ * answer the member may report as one that should have counted (#102).
  */
-export function ReportButton({ questionId, prompt }: { questionId: string; prompt: string }) {
+export function ReportButton({ questionId, prompt, answer = '' }: { questionId: string; prompt: string; answer?: string }) {
   const { t } = useI18n();
   const [open, setOpen] = useState(false);
   const [sent, setSent] = useState(false);
@@ -100,6 +114,7 @@ export function ReportButton({ questionId, prompt }: { questionId: string; promp
       {open && (
         <ReportDialog
           questionId={questionId}
+          answer={answer}
           onCancel={() => setOpen(false)}
           onSent={() => { setOpen(false); setSent(true); }}
         />
@@ -223,6 +238,12 @@ export function ReportsPanel({ onChanged }: { onChanged(): void }) {
                 </div>
                 <h3 id={`${report.id}-prompt`} className="question-card-prompt" lang="en">{report.questionPrompt}</h3>
                 {report.questionStatus !== 'approved' && <p className="admin-notice">{t.reports.notInQuiz}</p>}
+                {report.answer && (
+                  <div className="question-note">
+                    <strong>{t.reports.playerAnswer}</strong>
+                    <p lang="en">{report.answer}</p>
+                  </div>
+                )}
                 {report.note && (
                   <div className="question-note">
                     <strong>{t.fields.note}</strong>

@@ -92,8 +92,12 @@ ended runs are listed as `provisional`. Display names only (API-3).
 ## Question reports (#46)
 
 Any signed-in member can report a problem with an **approved** question (any other status, or an unknown ID, answers
-`404`, as if it did not exist): a `reason` (`wrong_answer`, `unclear`, `typo`, `outdated` or `other`) and a `note` of
-at most 500 characters, which `other` needs (`reason` `required` or `not_allowed`, `note` `required` or `too_long`).
+`404`, as if it did not exist): a `reason` (`wrong_answer`, `unclear`, `typo`, `outdated`, `answer_should_count` or
+`other`) and a `note` of at most 500 characters, which `other` needs (`reason` `required` or `not_allowed`, `note`
+`required` or `too_long`). `answer_should_count`, "My answer should have counted" (#102), is only for a Short answer or
+Fill in the blank question (`reason` `not_allowed` otherwise) and takes the `answer` the member typed, trimmed, 1 to
+200 characters (`answer` `required` or `too_long`); any other reason takes no `answer` (`answer` `not_allowed`). The
+report is the only place a typed answer is kept: results and ranked runs store only whether it was right.
 A member has at most one open report per question (`409 report_exists`). Reports are never anonymous, so they need
 no ALTCHA (ALT-1).
 
@@ -101,7 +105,7 @@ Only Moderators list reports (oldest first, `status` `open` by default) and clos
 open report at the `version` that was read, with an optional `resolutionNote` (`409 conflict` when it changed or is
 no longer open). The reporting member is not told. A report is deleted with its question; deleting a member keeps
 their reports without their ID or name. The audit log records a report with its question and reason and whether a
-note was given, never the notes (LOG-14).
+note and an answer were given, never the notes or the answer (LOG-14).
 
 ## Category management (#20)
 
@@ -121,8 +125,8 @@ question of the target already has are counted in a `targetCategoryId` `duplicat
 
 ## Question types (#100)
 
-Every question has a `type`. Members may write multiple choice (`choice`), True/False (`true_false`) and Numeric
-(`numeric`, #101); each other type opens in the release that brings its form and play screen, and until then a
+Every question has a `type`. Members may write multiple choice (`choice`), True/False (`true_false`), Numeric
+(`numeric`, #101), Short answer (`short_answer`) and Fill in the blank (`fill_blank`, #102); each other type opens in the release that brings its form and play screen, and until then a
 question of that type is refused with `400 validation_failed` and the field error `type` `not_allowed`. A question carries only the fields of its type, and
 a field of another type is `not_allowed`. Grading is all or nothing, on the server, for every type.
 
@@ -131,7 +135,7 @@ a field of another type is `not_allowed`. Grading is all or nothing, on the serv
 | `choice` | `choices`: 2 to 4 `{ text, isCorrect }`, one or more correct | `choices` shuffled; `multiAnswer` | `choiceIds` | exactly the correct choices |
 | `true_false` | `isTrue` | `choices`: True, then False | `choiceIds` (one) | the right one |
 | `numeric` | `numeric: { answer, tolerance, unit }` (each number at most 10¹² in absolute value, `tolerance` ≥ 0, `unit` up to 20 characters or empty) | no choices; `unit` | `number` | within `tolerance` of `answer` |
-| `short_answer` | `acceptedAnswers`: 1 to 10 texts | no choices | `text` (up to 200 characters) | it equals an accepted answer, ignoring case, accents and extra spaces |
+| `short_answer` | `acceptedAnswers`: 1 to 10 texts | no choices | `text` (up to 200 characters) | it matches an accepted answer by the matching rules below |
 | `fill_blank` | `acceptedAnswers`, and a prompt with exactly one blank, `___` (three or more underscores; `prompt` `invalid_format` otherwise) | no choices | `text` | as `short_answer` |
 | `ordering` | `items`: 3 to 6 texts in the right order | `choices`: the items shuffled, never already in order | `order`: every item ID once | every item in place |
 | `matching` | `pairs`: 3 to 6 `{ left, right }` | `choices` (left) and `matches` (right), each side shuffled | `pairs`: `[{ leftId, rightId }]` | every pair right |
@@ -142,6 +146,19 @@ or one twice, is `400 validation_failed` on that answer field; a missing answer 
 where every answer is required. The check of an answer (#98) returns the correct answer in the fields of its type:
 `correctChoiceIds`, `correctNumber` and `tolerance`, `acceptedAnswers`, `correctOrder` (item IDs) or `correctPairs`;
 the others are empty or `null`.
+
+**Matching typed answers (#102).** A Short answer or Fill in the blank answer counts when it matches one of the
+accepted answers (`src/lib/answerMatching.ts`, shared with the question form's *Try an answer*):
+
+- case, accents, apostrophe styles (`Vy'keen`, `Vy’keen`, `Vykeen`), punctuation and extra spaces are ignored, and so
+  is a leading `the`, `a` or `an`;
+- numbers count written as digits or English words (`twenty-one` is `21`, `1,000` is `1000`);
+- one typo (a letter added, left out or changed, or two neighbours swapped) is allowed from 6 letters in the accepted
+  answer, two from 10; never when either answer has a number in it, and never below 6 letters, so `Gek` never matches
+  `Geek`.
+
+Accepted answers that compare the same are duplicates (`acceptedAnswers.N` `duplicate`), and one without a letter or
+digit is `acceptedAnswers.N` `invalid_format`.
 
 ## Score history (#21)
 
@@ -210,8 +227,8 @@ twice adds nothing. The audit log records the action, the files and the counts, 
 | `POST /api/member/questions/{id}/submit` | `{ version }`: draft or rejected → pending; `200` the question |
 | `POST /api/member/questions/{id}/approve` | `{ version }`: pending → approved, in the public quiz (Moderators); `200` the question |
 | `POST /api/member/questions/{id}/reject` | `{ version, reviewNote }`: pending → rejected, with a required note for the author (Moderators); `200` the question |
-| `POST /api/member/questions/{id}/reports` | `{ reason, note }`: reports a problem with an approved question (any member, #46); `201 { report, notices }` (API-2; the bare report before 3.0.0, #63) |
-| `GET /api/member/reports` | Question reports, oldest first, as a work queue (an API-8 deviation, #63): `{ items, nextCursor }` ( `status`, `limit`, `cursor`), Moderators only. Each is `{ id, questionId, questionPrompt, questionStatus, categoryId, categoryName, reason, note, status, reportedBy, reportedByName, resolvedByName, resolvedAt, resolutionNote, version, createdAt, updatedAt }` |
+| `POST /api/member/questions/{id}/reports` | `{ reason, note, answer? }` (`answer` only with `answer_should_count`, #102): reports a problem with an approved question (any member, #46); `201 { report, notices }` (API-2; the bare report before 3.0.0, #63) |
+| `GET /api/member/reports` | Question reports, oldest first, as a work queue (an API-8 deviation, #63): `{ items, nextCursor }` ( `status`, `limit`, `cursor`), Moderators only. Each is `{ id, questionId, questionPrompt, questionStatus, categoryId, categoryName, reason, note, answer, status, reportedBy, reportedByName, resolvedByName, resolvedAt, resolutionNote, version, createdAt, updatedAt }` |
 | `POST /api/member/reports/{id}/resolve`, `POST /api/member/reports/{id}/dismiss` | `{ version, resolutionNote }`: closes an open report as `resolved` or `dismissed` (Moderators); `200` the report |
 | `POST /api/member/questions/{id}/unpublish` | `{ version }`: approved → draft (Moderators); `200` the question |
 | `GET /api/member/categories` | Every category in display order, `[{ id, shortName, name, description, priority, questionCounts: { draft, pending, approved, rejected }, version, createdAt, updatedAt }]` (Moderators, #20). A plain array (API-8) |

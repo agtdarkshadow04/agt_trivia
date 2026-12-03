@@ -59,7 +59,7 @@ export const reportRoutes: readonly RouteDefinition[] = [
     schema: { params: S.QuestionIdParams, body: S.ReportCreateBody, response: { 201: S.ReportCreated } },
     handler: (context, request, reply) => {
       const report = service(context, request).create(idOf(request), request.body as ReportInput);
-      request.audit = { targetType: 'report', targetId: report.id, details: { questionId: report.questionId, reason: report.reason, note: report.note !== '' } };
+      request.audit = { targetType: 'report', targetId: report.id, details: { questionId: report.questionId, reason: report.reason, note: report.note !== '', answer: report.answer !== '' } };
       reply.code(201);
       return { report, notices: [] };
     },

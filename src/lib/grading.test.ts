@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { correctAnswer, gradeAnswer, isMultiAnswer, normalizeTypedAnswer, numberMatches, type GradableChoice, type GradableQuestion } from './grading.js';
+import { normalizeTypedAnswer } from './answerMatching.js';
+import { correctAnswer, gradeAnswer, isMultiAnswer, numberMatches, type GradableChoice, type GradableQuestion } from './grading.js';
 
 /** The shared grading module (#100): every type is all or nothing. */
 

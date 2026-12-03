@@ -429,12 +429,26 @@ Editors and Moderators write questions; Moderators review them. A question goes 
 
 **My questions** (the pencil button in the header, `/?page=questions`) lists the member's own questions with their
 status and any review note; Moderators can show every member's questions. **New question** opens the form: a
-category, the question (questions over 15 words get a notice), 2 to 4 answers with every correct one marked, and a
-live preview as players see it, next to the writing guidelines (ask about things that do not change over time,
+category, the question (questions over 15 words get a notice), its type and answer, and a live preview as players see
+it, next to the writing guidelines (ask about things that do not change over time,
 credit the author, change only your own questions, write in English). **Save draft** keeps it; **Save and submit**
 sends it for review. Players see the question credited to the author's display name ("Submitted by …"); only
 Moderators can change or remove the credit. A question whose text another question of the category already has
 gets a notice, not an error.
+
+A question has one of these types:
+
+| Type | The author gives | Players |
+| --- | --- | --- |
+| **Multiple choice** | 2 to 4 answers, every correct one marked | Pick the correct answer, or every correct one |
+| **True or false** | Whether the statement is true | Pick True or False, in their own language |
+| **Number** | The answer, an optional tolerance (±) and an optional unit | Type a number with their own decimal separator; a wrong one shows the range that counts |
+| **Short answer** | 1 to 10 accepted answers | Type the answer |
+| **Fill in the blank** | A question with one blank, `___`, and 1 to 10 accepted answers | Type the missing words in the blank |
+
+A typed answer counts when it matches an accepted one, whatever its case, accents, apostrophes, punctuation or a
+leading "the", "a" or "an"; numbers count as digits or words, and one typo is allowed from 6 letters, two from 10
+(never on numbers or shorter answers). **Try an answer** in the form shows whether an answer would count.
 
 The **Review queue** (the clipboard button in the header, with the number of questions waiting, `/?page=review`)
 lists the submitted questions, newest first. Moderators **approve** a question, which adds it to the quiz at once,
@@ -452,12 +466,14 @@ nothing is overwritten. Players and visitors never see drafts, submitted or reje
 
 Signed-in members, whatever their role, can **Report a problem** with a question while they play it, or from
 **Review your answers** at the end of the quiz: a reason (the marked answer is wrong, the question is unclear, a
-spelling or typing mistake, out of date, or something else) and optional details, which "something else" needs. A
-member has at most one open report per question. Visitors can't report: that would need a proof-of-work check
+spelling or typing mistake, out of date, or something else) and optional details, which "something else" needs.
+After a wrong Short answer or Fill in the blank answer they can also choose **My answer should have counted**, which
+sends the answer they typed; it is the only place a typed answer is kept. A member has at most one open report per
+question. Visitors can't report: that would need a proof-of-work check
 against spam.
 
 Moderators find the open reports under **Reported questions** on the Review queue page, oldest first, with the
-question, its category, the reason, the details and who sent it; the header's count includes them. They fix or
+question, its category, the reason, the details, the player's answer and who sent it; the header's count includes them. They fix or
 unpublish the question under **My questions**, then **Mark resolved** the report, or **Dismiss** it, with an
 optional note for the record. The member who sent it is not told. A report goes when its question is deleted, and
 keeps no name once its member is deleted.

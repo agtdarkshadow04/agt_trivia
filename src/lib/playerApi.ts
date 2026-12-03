@@ -146,8 +146,8 @@ export const clearResults = () => apiRequest<void>('/api/member/results', { meth
 
 // --- Question reports (#46) ----------------------------------------------------------
 
-export const reportQuestion = (questionId: string, reason: string, note: string) => (
-  apiRequest<{ report: QuestionReport; notices: FieldError[] }>(`/api/member/questions/${encodeURIComponent(questionId)}/reports`, { method: 'POST', body: { reason, note } })
+export const reportQuestion = (questionId: string, reason: string, note: string, answer = '') => (
+  apiRequest<{ report: QuestionReport; notices: FieldError[] }>(`/api/member/questions/${encodeURIComponent(questionId)}/reports`, { method: 'POST', body: answer ? { reason, note, answer } : { reason, note } })
 );
 
 /** Moderators: the open reports, oldest first. */

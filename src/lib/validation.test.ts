@@ -154,7 +154,7 @@ describe('member accounts (#17)', () => {
 });
 
 describe('question reports (#46)', () => {
-  const codes = (input: { reason: string; note: string }) => reportInputErrors(input).map((error) => [error.field, error.code]);
+  const codes = (input: { reason: string; note: string; answer?: string }) => reportInputErrors(input).map((error) => [error.field, error.code]);
 
   it('needs a known reason, and details only for "other"', () => {
     assert.deepEqual(codes({ reason: 'typo', note: '' }), []);
@@ -169,7 +169,18 @@ describe('question reports (#46)', () => {
     assert.deepEqual(codes({ reason: 'unclear', note: 'x'.repeat(501) }), [['note', 'too_long']]);
     assert.equal(resolutionNoteError(''), null);
     assert.equal(resolutionNoteError('y'.repeat(501))?.code, 'too_long');
-    assert.deepEqual(normalizeReport({ reason: 'typo', note: '  spaced  ' }), { reason: 'typo', note: 'spaced' });
+    assert.deepEqual(normalizeReport({ reason: 'typo', note: '  spaced  ' }), { reason: 'typo', note: 'spaced', answer: '' });
+  });
+
+  it('takes the typed answer with "My answer should have counted", and only there (#102)', () => {
+    assert.deepEqual(codes({ reason: 'answer_should_count', note: '', answer: 'Atlas station' }), []);
+    assert.deepEqual(codes({ reason: 'answer_should_count', note: '' }), [['answer', 'required']]);
+    assert.deepEqual(codes({ reason: 'answer_should_count', note: '', answer: '🚀'.repeat(201) }), [['answer', 'too_long']]);
+    assert.deepEqual(codes({ reason: 'typo', note: '', answer: 'Atlas' }), [['answer', 'not_allowed']]);
+    assert.deepEqual(reportInputErrors({ reason: 'answer_should_count', note: '', answer: 'Atlas' }, 'short_answer'), []);
+    assert.deepEqual(reportInputErrors({ reason: 'answer_should_count', note: '', answer: 'Atlas' }, 'fill_blank'), []);
+    assert.deepEqual(reportInputErrors({ reason: 'answer_should_count', note: '', answer: 'Atlas' }, 'choice').map((error) => error.field), ['reason']);
+    assert.deepEqual(normalizeReport({ reason: 'answer_should_count', note: '', answer: '  Atlas  ' }), { reason: 'answer_should_count', note: '', answer: 'Atlas' });
   });
 });
 
@@ -216,7 +227,10 @@ describe('question types (#100)', () => {
   });
 
   it('checks accepted answers, and the one blank of Fill in the blank', () => {
-    assert.deepEqual(content({ ...base, type: 'short_answer', acceptedAnswers: ['Atlas', 'The Atlas'] }), []);
+    assert.deepEqual(content({ ...base, type: 'short_answer', acceptedAnswers: ['Atlas', 'Atlas Station'] }), []);
+    // #102: accepted answers compare as players' answers do.
+    assert.deepEqual(content({ ...base, type: 'short_answer', acceptedAnswers: ['Atlas', 'The Atlas', 'Vy’keen', "Vy'keen", '21', 'twenty-one'] }), ['acceptedAnswers.1:duplicate', 'acceptedAnswers.3:duplicate', 'acceptedAnswers.5:duplicate']);
+    assert.deepEqual(content({ ...base, type: 'short_answer', acceptedAnswers: ['Atlas', '?!'] }), ['acceptedAnswers.1:invalid_format']);
     assert.deepEqual(content({ ...base, type: 'short_answer' }), ['acceptedAnswers:too_few']);
     assert.deepEqual(content({ ...base, type: 'short_answer', acceptedAnswers: Array.from({ length: 11 }, (_, index) => `A${index}`) }), ['acceptedAnswers:too_many']);
     assert.deepEqual(content({ ...base, type: 'short_answer', acceptedAnswers: ['Atlas', ' atlas ', ' '] }), ['acceptedAnswers.1:duplicate', 'acceptedAnswers.2:required']);

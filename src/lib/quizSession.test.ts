@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import type { AnswerCheck, PublicQuestion } from './api.js';
 import { isCorrectSelection } from './quiz.js';
-import { answerOf, choiceState, choose, currentQuestion, lastAnswer, isFinished, isInProgress, isMultiAnswer, lockAnswer, nextQuestion, quizResult, reviewAnswers, shortcutIndex, shortcutKeys, startSession, typeAnswer, type QuizSession } from './quizSession.js';
+import { answerOf, choiceState, choose, currentQuestion, lastAnswer, isFinished, isInProgress, isMultiAnswer, lockAnswer, nextQuestion, quizResult, reviewAnswers, shortcutIndex, shortcutKeys, startSession, typeAnswer, typedAnswer, type QuizSession } from './quizSession.js';
 
 const single: PublicQuestion = {
   id: 'q1', type: 'choice', prompt: 'Largest planet?', authorCredit: null, matches: [], unit: '',
@@ -32,7 +32,7 @@ function lock(session: QuizSession) {
   return currentQuestion(session) && answer ? lockAnswer(session, answer, checkOf(session)) : session;
 }
 /** The review fields of a choice question (#101). */
-const choiceReview = { type: 'choice', number: null, correctNumber: null, unit: '' };
+const choiceReview = { type: 'choice', number: null, correctNumber: null, unit: '', text: null, accepted: [] };
 const outcome = (session: QuizSession) => lastAnswer(session)?.outcome;
 
 describe('answer shortcuts (#68)', () => {
@@ -242,8 +242,34 @@ describe('True/False and Numeric questions (#101)', () => {
     assert.equal(typeAnswer(session, '11').typed, '10', 'a locked answer stays');
     assert.equal(outcome(session), 'wrong');
     assert.deepEqual(reviewAnswers(session)[0], {
-      questionId: 'num', type: 'numeric', prompt: 'Gravity?', chosen: [], correct: [], number: 10, correctNumber: { answer: 9.8, tolerance: 0.1 }, unit: 'm/s²', outcome: 'wrong',
+      questionId: 'num', type: 'numeric', prompt: 'Gravity?', chosen: [], correct: [], number: 10, correctNumber: { answer: 9.8, tolerance: 0.1 }, unit: 'm/s²', text: null, accepted: [], outcome: 'wrong',
     });
     assert.equal(nextQuestion(session).typed, '');
+  });
+});
+
+describe('Short answer and Fill in the blank questions (#102)', () => {
+  const short: PublicQuestion = { id: 'sa', type: 'short_answer', prompt: 'Which station?', authorCredit: null, matches: [], unit: '', choices: [], multiAnswer: false };
+  const blank: PublicQuestion = { id: 'fb', type: 'fill_blank', prompt: 'The ___ guides.', authorCredit: null, matches: [], unit: '', choices: [], multiAnswer: false };
+
+  it('takes a typed text, trimmed, and nothing while it is empty', () => {
+    for (const question of [short, blank]) {
+      let session = startSession([question]);
+      assert.equal(answerOf(session, '.'), null);
+      assert.equal(answerOf(typeAnswer(session, '   '), '.'), null);
+      session = typeAnswer(session, '  The Atlas ');
+      assert.deepEqual(answerOf(session, '.'), { text: 'The Atlas' });
+    }
+    assert.deepEqual(typedAnswer('fill_blank', 'Atlas', '.'), { text: 'Atlas' });
+    assert.equal(typedAnswer('choice', 'Atlas', '.'), null);
+  });
+
+  it('keeps the text given and the accepted answers for the review', () => {
+    let session = typeAnswer(startSession([blank]), 'Atlantis');
+    session = lockAnswer(session, { text: 'Atlantis' }, { ...noKey, questionId: 'fb', correct: false, correctChoiceIds: [], acceptedAnswers: ['Atlas', 'The Atlas'] });
+    assert.deepEqual(reviewAnswers(session)[0], {
+      questionId: 'fb', type: 'fill_blank', prompt: 'The ___ guides.', chosen: [], correct: [], number: null, correctNumber: null, unit: '',
+      text: 'Atlantis', accepted: ['Atlas', 'The Atlas'], outcome: 'wrong',
+    });
   });
 });

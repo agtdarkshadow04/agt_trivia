@@ -183,7 +183,7 @@ describe('question authoring and review', () => {
     const question = created.json().question as MemberQuestion;
     assert.equal(question.type, 'choice');
     assert.deepEqual([question.isTrue, question.numeric, question.acceptedAnswers, question.items, question.pairs], [null, null, [], [], []]);
-    for (const extra of [{ type: 'short_answer', choices: [], acceptedAnswers: ['A'] }, { type: 'ordering', choices: [], items: ['A', 'B', 'C'] }]) {
+    for (const extra of [{ type: 'matching', choices: [], pairs: [{ left: 'A', right: '1' }, { left: 'B', right: '2' }, { left: 'C', right: '3' }] }, { type: 'ordering', choices: [], items: ['A', 'B', 'C'] }]) {
       const refused = await as('moderator', 'POST', '/api/member/questions', body(categoryId, 'Not yet?', extra));
       assert.equal(refused.statusCode, 400);
       assert.deepEqual(pairs(refused), [['type', 'not_allowed']]);
@@ -245,6 +245,50 @@ describe('question authoring and review', () => {
     assert.equal(changed.statusCode, 200, changed.body);
     assert.deepEqual([changed.json().question.type, changed.json().question.isTrue, changed.json().question.numeric], ['numeric', null, { answer: 2, tolerance: 0, unit: '' }]);
     assert.deepEqual(getQuestion(context.db, tf.id)!.choices, []);
+  });
+
+  it('writes, approves and plays Short answer and Fill in the blank questions by the matching rules (#102)', async () => {
+    const pairs = (response: { json(): { fields: { field: string; code: string }[] } }) => response.json().fields.map((field) => [field.field, field.code]);
+    const typed = { categoryId: otherCategoryId };
+    const shortResponse = await as('author', 'POST', '/api/member/questions', {
+      ...typed, prompt: 'Which race built the Atlas Interfaces?', type: 'short_answer', acceptedAnswers: [' The Atlas ', 'Korvax'],
+    });
+    assert.equal(shortResponse.statusCode, 201, shortResponse.body);
+    const short = shortResponse.json().question as MemberQuestion;
+    assert.deepEqual([short.type, short.acceptedAnswers, short.choices], ['short_answer', ['The Atlas', 'Korvax'], []]);
+    const blankResponse = await as('author', 'POST', '/api/member/questions', {
+      ...typed, prompt: 'The ___ guides every Traveller.', type: 'fill_blank', acceptedAnswers: ['Space Anomaly'],
+    });
+    assert.equal(blankResponse.statusCode, 201, blankResponse.body);
+    const blank = blankResponse.json().question as MemberQuestion;
+
+    // The shared validators: answers that compare the same, an answer without letters, and the one blank.
+    assert.deepEqual(pairs(await as('author', 'POST', '/api/member/questions', { ...typed, prompt: 'Same?', type: 'short_answer', acceptedAnswers: ['Vy’keen', "vy'keen"] })), [['acceptedAnswers.1', 'duplicate']]);
+    assert.deepEqual(pairs(await as('author', 'POST', '/api/member/questions', { ...typed, prompt: 'Empty?', type: 'short_answer', acceptedAnswers: ['?!'] })), [['acceptedAnswers.0', 'invalid_format']]);
+    assert.deepEqual(pairs(await as('author', 'POST', '/api/member/questions', { ...typed, prompt: 'No blank here.', type: 'fill_blank', acceptedAnswers: ['Atlas'] })), [['prompt', 'invalid_format']]);
+
+    for (const question of [short, blank]) {
+      assert.equal((await as('author', 'POST', `/api/member/questions/${question.id}/submit`, { version: 1 })).statusCode, 200);
+      assert.equal((await as('moderator', 'POST', `/api/member/questions/${question.id}/approve`, { version: 2 })).statusCode, 200);
+    }
+    const quiz = publicQuiz(context, otherCategoryId, 'all');
+    for (const question of [short, blank]) {
+      const drawn = quiz.questions.find((candidate) => candidate.id === question.id)!;
+      assert.deepEqual(drawn.choices, [], 'no accepted answers before answering');
+      assert.equal(drawn.type, question.type);
+    }
+    const check = (questionId: string, text: string) => app.inject({
+      method: 'POST', url: '/api/quiz/check', headers: csrf, payload: { attemptToken: quiz.attempt.token, questionId, answer: { text } },
+    });
+    for (const [text, correct] of [['atlas', true], ['The  ATLAS!', true], ['Korvex', true], ['Gek', false], ['Atlantis', false]] as const) {
+      const response = await check(short.id, text);
+      assert.equal(response.statusCode, 200, response.body);
+      assert.equal(response.json().correct, correct, text);
+      assert.deepEqual(response.json().acceptedAnswers, ['The Atlas', 'Korvax']);
+    }
+    assert.equal((await check(blank.id, 'space anomoly')).json().correct, true, 'one typo in 12 letters');
+    assert.equal((await check(blank.id, 'spice anomoly')).json().correct, true, 'two typos from 10 letters');
+    assert.equal((await check(blank.id, 'spice anomolies')).json().correct, false);
   });
 
   it('requires a review note to reject, shows it to the author, and clears it on approval', async () => {

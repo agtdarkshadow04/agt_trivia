@@ -4,7 +4,7 @@ import { availableLengths } from '../lib/quiz';
 import { answerOf, choiceState, currentQuestion, isChoiceType, isMultiAnswer, lastAnswer, quizResult, reviewAnswers, SHORTCUT_COUNT, shortcutIndex, shortcutKeys, type ChoiceState, type QuizSession } from '../lib/quizSession';
 import { shareSummary } from '../lib/share';
 import { formatTranslation } from '../translations';
-import { NumberAnswer, useChoiceText, useNumberText, useNumericKeyText } from './AnswerParts';
+import { BlankedPrompt, countedAs, isTextType, QuestionPrompt, TypedAnswer, useAcceptedText, useChoiceText, useNumberText, useNumericKeyText } from './AnswerParts';
 import { PersonalBest } from './CategoryList';
 import { TextAreaField } from './Field';
 import { useI18n } from './I18n';
@@ -95,7 +95,8 @@ const answerClass: Record<ChoiceState, string> = {
 /**
  * One question (#16): radio buttons for a single-answer or True/False
  * question, checkboxes for a multi-answer one, a number field for a Numeric
- * one (#101); Lock answer has the server check it (#98) and shows
+ * one (#101), a text field for a Short answer one and a text box in the blank
+ * of a Fill in the blank one (#102); Lock answer has the server check it (#98) and shows
  * the feedback, then Next question (or View results) moves on. While the check
  * runs the answers stay disabled; when it fails, the error is shown and Lock
  * answer tries again.
@@ -106,7 +107,7 @@ export function QuestionView({ category, session, reportable = false, onChoose, 
   /** A signed-in member can report a problem with the question (#46). */
   reportable?: boolean;
   onChoose(choiceId: string, checked: boolean): void;
-  /** What the player types for a Numeric question (#101). */
+  /** What the player types for a Numeric (#101), Short answer or Fill in the blank question (#102). */
   onType(text: string): void;
   /** Checks and locks the answer; rejects when the check fails. */
   onLock(): Promise<void>;
@@ -117,7 +118,9 @@ export function QuestionView({ category, session, reportable = false, onChoose, 
   const question = currentQuestion(session)!;
   const choiceText = useChoiceText();
   const numericKeyText = useNumericKeyText();
+  const acceptedText = useAcceptedText();
   const choosing = isChoiceType(question.type);
+  const texting = isTextType(question.type);
   const ready = answerOf(session, decimal) !== null;
   const heading = useViewHeading(`question:${session.index}`);
   const multi = isMultiAnswer(question);
@@ -127,7 +130,11 @@ export function QuestionView({ category, session, reportable = false, onChoose, 
   const correctTexts = question.choices.filter((choice) => answer?.key?.correctChoiceIds.includes(choice.id)).map((choice) => choiceText(question.type, choice.text).text);
   const correctText = answer?.key?.correctNumber != null
     ? numericKeyText({ answer: answer.key.correctNumber, tolerance: answer.key.tolerance ?? 0 }, question.unit)
-    : formatTranslation(correctTexts.length > 1 ? t.quiz.correctAnswers : t.quiz.correctAnswer, { answers: correctTexts.join(', ') });
+    : texting && answer?.key
+      ? acceptedText(answer.key.acceptedAnswers)
+      : formatTranslation(correctTexts.length > 1 ? t.quiz.correctAnswers : t.quiz.correctAnswer, { answers: correctTexts.join(', ') });
+  // #102: a right typed answer with a typo says which accepted answer it counted as.
+  const typo = answer?.outcome === 'correct' && texting && answer.key ? countedAs(answer.answer.text ?? '', answer.key.acceptedAnswers) : null;
   const [checking, setChecking] = useState(false);
   const [checkError, setCheckError] = useState<string | null>(null);
   // Each question starts without a pending check or its error.
@@ -195,17 +202,21 @@ export function QuestionView({ category, session, reportable = false, onChoose, 
         <span>{formatTranslation(t.quiz.progress, { number: number(session.index + 1), total: number(total) })}</span>
       </div>
       <progress className="quiz-progress" max={total} value={session.index + 1} aria-label={t.quiz.progressLabel} />
-      <p className="selection-hint" id={`${id}-hint`}>{!choosing ? t.quiz.typeNumber : multi ? t.quiz.selectAll : t.quiz.selectOne}</p>
+      <p className="selection-hint" id={`${id}-hint`}>{texting ? (question.type === 'fill_blank' ? t.quiz.fillBlank : t.quiz.typeAnswer) : !choosing ? t.quiz.typeNumber : multi ? t.quiz.selectAll : t.quiz.selectOne}</p>
       {!session.locked && shownChoices > 0 && (
         <p className="shortcut-hint">
           {formatTranslation(t.quiz.shortcutHint, { letters: `A–${String.fromCharCode(64 + shownChoices)}`, numbers: `1–${shownChoices}` })}
         </p>
       )}
-      <h1 className="question-prompt" id={`${id}-prompt`} ref={heading} tabIndex={-1} lang="en">{question.prompt}</h1>
-      <form onSubmit={submit} noValidate>
-        {!choosing && (
-          <NumberAnswer value={session.typed} unit={question.unit} disabled={session.locked || checking} onChange={onType} />
-        )}
+      <QuestionPrompt
+        id={`${id}-prompt`}
+        type={question.type}
+        prompt={question.prompt}
+        headingRef={heading}
+        blank={{ value: session.typed, disabled: session.locked || checking, formId: `${id}-form`, describedBy: `${id}-hint`, onChange: onType }}
+      />
+      <form id={`${id}-form`} onSubmit={submit} noValidate>
+        <TypedAnswer type={question.type} value={session.typed} unit={question.unit} disabled={session.locked || checking} onChange={onType} />
         {choosing && <fieldset className="answer-fieldset" aria-describedby={`${id}-hint`}>
           <legend className="sr-only">{t.quiz.answers}</legend>
           <ol className="answer-list">
@@ -249,6 +260,7 @@ export function QuestionView({ category, session, reportable = false, onChoose, 
                       ? correctText
                       : t.quiz.withdrawnText}
                 </p>
+                {typo && <p>{formatTranslation(t.quiz.countedAs, { answer: typo })}</p>}
               </div>
             </div>
           )}
@@ -263,7 +275,11 @@ export function QuestionView({ category, session, reportable = false, onChoose, 
           </button>
         </div>
       </form>
-      {reportable && <div className="quiz-report"><ReportButton questionId={question.id} prompt={question.prompt} /></div>}
+      {reportable && (
+        <div className="quiz-report">
+          <ReportButton questionId={question.id} prompt={question.prompt} answer={texting && answer?.outcome === 'wrong' ? answer.answer.text ?? '' : ''} />
+        </div>
+      )}
     </section>
   );
 }
@@ -305,11 +321,14 @@ function AnswerReview({ session, reportable }: { session: QuizSession; reportabl
   const choiceText = useChoiceText();
   const numberText = useNumberText();
   const numericKeyText = useNumericKeyText();
+  const acceptedText = useAcceptedText();
   const items = reviewAnswers(session);
-  const given = (item: typeof items[number]) => (item.number !== null ? numberText(item.number, item.unit) : item.chosen.map((text) => choiceText(item.type, text).text).join(', '));
+  const given = (item: typeof items[number]) => (item.text !== null ? item.text : item.number !== null ? numberText(item.number, item.unit) : item.chosen.map((text) => choiceText(item.type, text).text).join(', '));
   const key = (item: typeof items[number]) => (item.correctNumber
     ? numericKeyText(item.correctNumber, item.unit)
-    : formatTranslation(item.correct.length > 1 ? t.quiz.correctAnswers : t.quiz.correctAnswer, { answers: item.correct.map((text) => choiceText(item.type, text).text).join(', ') }));
+    : isTextType(item.type)
+      ? acceptedText(item.accepted)
+      : formatTranslation(item.correct.length > 1 ? t.quiz.correctAnswers : t.quiz.correctAnswer, { answers: item.correct.map((text) => choiceText(item.type, text).text).join(', ') }));
   if (!items.length) return null;
   return (
     <details className="answer-review">
@@ -318,14 +337,17 @@ function AnswerReview({ session, reportable }: { session: QuizSession; reportabl
         {items.map((item, index) => (
           <li key={item.questionId} className="review-item">
             <p className="review-item-meta">{formatTranslation(t.quiz.progress, { number: number(index + 1), total: number(items.length) })}</p>
-            <p className="review-item-prompt" lang="en">{item.prompt}</p>
+            <p className="review-item-prompt" lang="en">{item.type === 'fill_blank' ? <BlankedPrompt prompt={item.prompt} /> : item.prompt}</p>
             <span className={`answer-state ${item.outcome === 'correct' ? 'answer-state-correct' : 'answer-state-wrong'}`}>
               {item.outcome === 'correct' ? <CheckCircleIcon /> : <XCircleIcon />}
               {item.outcome === 'correct' ? t.quiz.stateCorrectChosen : item.outcome === 'wrong' ? t.quiz.stateWrongChosen : t.quiz.stateWithdrawn}
             </span>
             <p>{formatTranslation(t.quiz.reviewChosen, { answers: given(item) })}</p>
+            {item.outcome === 'correct' && item.text !== null && countedAs(item.text, item.accepted) && (
+              <p>{formatTranslation(t.quiz.countedAs, { answer: countedAs(item.text, item.accepted)! })}</p>
+            )}
             {item.outcome === 'wrong' && <p>{key(item)}</p>}
-            {reportable && <div><ReportButton questionId={item.questionId} prompt={item.prompt} /></div>}
+            {reportable && <div><ReportButton questionId={item.questionId} prompt={item.prompt} answer={item.outcome === 'wrong' && item.text !== null ? item.text : ''} /></div>}
           </li>
         ))}
       </ol>

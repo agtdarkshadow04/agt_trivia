@@ -557,8 +557,9 @@ export const QuestionReport = object({
   questionStatus: QuestionStatusSchema,
   categoryId: Type.String({ format: 'uuid' }),
   categoryName: Type.String(),
-  reason: Type.Union(['wrong_answer', 'unclear', 'typo', 'outdated', 'other'].map((reason) => Type.Literal(reason))),
+  reason: Type.Union(['wrong_answer', 'unclear', 'typo', 'outdated', 'answer_should_count', 'other'].map((reason) => Type.Literal(reason))),
   note: Type.String({ description: "The member's details; empty when there are none." }),
+  answer: Type.String({ description: 'With `answer_should_count` (#102): the answer the member typed; empty otherwise.' }),
   status: ReportStatusSchema,
   reportedBy: Type.Union([Type.String({ format: 'uuid' }), Type.Null()], { description: 'The reporting member; null once deleted.' }),
   reportedByName: Type.Union([Type.String(), Type.Null()], { description: "The reporting member's display name, or null." }),
@@ -576,8 +577,9 @@ export const ReportCreated = object({
 }, 'API-2: the new report (#63).');
 
 export const ReportCreateBody = object({
-  reason: Type.String({ maxLength: 32, description: '`wrong_answer`, `unclear`, `typo`, `outdated` or `other`.' }),
+  reason: Type.String({ maxLength: 32, description: '`wrong_answer`, `unclear`, `typo`, `outdated`, `answer_should_count` (a Short answer or Fill in the blank question only, #102) or `other`.' }),
   note: Type.String({ maxLength: 2000, description: 'Trimmed; at most 500 characters; required for `other`.' }),
+  answer: Type.Optional(Type.String({ maxLength: 800, description: 'The answer the member typed: trimmed, 1 to 200 characters, required with `answer_should_count` and refused with any other reason (#102).' })),
 });
 
 export const ReportCloseBody = object({

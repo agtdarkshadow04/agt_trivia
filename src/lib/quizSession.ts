@@ -28,7 +28,7 @@ export interface QuizSession {
   index: number;
   /** The chosen choice IDs of the current question. */
   selected: readonly string[];
-  /** What the player typed for a Numeric question (#101), as typed. */
+  /** What the player typed for a Numeric (#101), Short answer or Fill in the blank question (#102), as typed. */
   typed: string;
   /** The answer is locked and its feedback shown. */
   locked: boolean;
@@ -105,11 +105,25 @@ export function isChoiceType(type: QuestionType) {
   return type === 'choice' || type === 'true_false';
 }
 
-/** Keeps what the player types for a Numeric question; nothing changes once the answer is locked. */
+/** Keeps what the player types for a typed question; nothing changes once the answer is locked. */
 export function typeAnswer(session: QuizSession, text: string): QuizSession {
   const question = currentQuestion(session);
   if (!question || session.locked || isChoiceType(question.type)) return session;
   return { ...session, typed: text };
+}
+
+/**
+ * A typed answer as the server takes it: a Numeric question's number read in
+ * the reader's notation (`decimal`, I18N-5), or a Short answer or Fill in the
+ * blank text (#102); null while there is nothing to send.
+ */
+export function typedAnswer(type: QuestionType, typed: string, decimal: string): PlayerAnswer | null {
+  if (type === 'numeric') {
+    const value = parseNumberInput(typed, decimal);
+    return value === null ? null : { number: value };
+  }
+  if (type === 'short_answer' || type === 'fill_blank') return typed.trim() ? { text: typed.trim() } : null;
+  return null;
 }
 
 /**
@@ -121,11 +135,7 @@ export function answerOf(session: QuizSession, decimal: string): PlayerAnswer | 
   const question = currentQuestion(session);
   if (!question) return null;
   if (isChoiceType(question.type)) return session.selected.length ? { choiceIds: [...session.selected] } : null;
-  if (question.type === 'numeric') {
-    const value = parseNumberInput(session.typed, decimal);
-    return value === null ? null : { number: value };
-  }
-  return null;
+  return typedAnswer(question.type, session.typed, decimal);
 }
 
 /**
@@ -196,6 +206,9 @@ export interface ReviewItem {
   number: number | null;
   correctNumber: { answer: number; tolerance: number } | null;
   unit: string;
+  /** Short answer and Fill in the blank (#102): the text given, and the answers that count. */
+  text: string | null;
+  accepted: string[];
   outcome: AnswerOutcome;
 }
 
@@ -219,6 +232,8 @@ export function reviewAnswers(session: QuizSession): ReviewItem[] {
       number: answer.answer.number ?? null,
       correctNumber: key && key.correctNumber !== null ? { answer: key.correctNumber, tolerance: key.tolerance ?? 0 } : null,
       unit: question.unit,
+      text: answer.answer.text ?? null,
+      accepted: key?.acceptedAnswers ?? [],
       outcome: answer.outcome,
     }];
   });

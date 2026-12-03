@@ -21,6 +21,7 @@ interface ReportRow {
   member_name: string | null;
   reason: ReportReason;
   note: string;
+  answer: string;
   status: ReportStatus;
   resolution_note: string;
   resolved_by_name: string | null;
@@ -49,6 +50,7 @@ function toReport(row: ReportRow): StoredReport {
     categoryName: row.category_name,
     reason: row.reason,
     note: row.note,
+    answer: row.answer,
     status: row.status,
     memberId: row.member_id,
     reportedBy: row.member_id,
@@ -72,12 +74,12 @@ export function hasOpenReport(db: Database, questionId: string, memberId: string
   return db.connection.prepare("SELECT 1 FROM question_reports WHERE question_id = ? AND member_id = ? AND status = 'open'").get(questionId, memberId) !== undefined;
 }
 
-export function insertReport(db: Database, input: ReportInput & { questionId: string; memberId: string }, now = new Date()): StoredReport {
+export function insertReport(db: Database, input: Required<ReportInput> & { questionId: string; memberId: string }, now = new Date()): StoredReport {
   assertDataWrite();
   const id = randomUUID();
   const at = now.toISOString();
-  db.connection.prepare(`INSERT INTO question_reports (id, question_id, member_id, reason, note, status, resolution_note, resolved_by, resolved_at, version, created_at, updated_at)
-    VALUES (?, ?, ?, ?, ?, 'open', '', NULL, NULL, 1, ?, ?)`).run(id, input.questionId, input.memberId, input.reason, input.note, at, at);
+  db.connection.prepare(`INSERT INTO question_reports (id, question_id, member_id, reason, note, answer, status, resolution_note, resolved_by, resolved_at, version, created_at, updated_at)
+    VALUES (?, ?, ?, ?, ?, ?, 'open', '', NULL, NULL, 1, ?, ?)`).run(id, input.questionId, input.memberId, input.reason, input.note, input.answer, at, at);
   return getReport(db, id)!;
 }
 

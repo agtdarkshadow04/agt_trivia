@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import type { MemberQuestion } from './api.js';
 import { allowedQuestionActions, questionPermission, statusAfterEdit, defaultCredit } from './questionRules.js';
-import { canAddChoice, canRemoveChoice, choiceLetter, draftBody, draftErrors, draftFromQuestion, emptyDraft } from './questionForm.js';
+import { canAddAcceptedAnswer, canAddChoice, canRemoveAcceptedAnswer, canRemoveChoice, choiceLetter, draftBody, draftErrors, draftFromQuestion, emptyDraft } from './questionForm.js';
 
 describe('the question form (#19)', () => {
   it('starts with two answers, the first correct, and checks the draft like the server', () => {
@@ -27,7 +27,7 @@ describe('the question form (#19)', () => {
   });
 
   it('reads a question back into a draft', () => {
-    const question = { categoryId: 'c', prompt: 'P', type: 'choice', choices: [{ id: 'x', text: 'A', isCorrect: true }], isTrue: null, numeric: null, authorCredit: null } as unknown as MemberQuestion;
+    const question = { categoryId: 'c', prompt: 'P', type: 'choice', choices: [{ id: 'x', text: 'A', isCorrect: true }], isTrue: null, numeric: null, acceptedAnswers: [], authorCredit: null } as unknown as MemberQuestion;
     assert.deepEqual(draftFromQuestion(question, '.'), { ...emptyDraft('c'), prompt: 'P', choices: [{ text: 'A', isCorrect: true }] });
   });
 });
@@ -56,11 +56,42 @@ describe('True/False and Numeric in the question form (#101)', () => {
   });
 
   it('reads each type back into a draft, numbers in the reader\'s notation', () => {
-    const question = (fields: object) => ({ categoryId: 'c', prompt: 'P', choices: [], isTrue: null, numeric: null, authorCredit: 'Ada', ...fields }) as unknown as MemberQuestion;
+    const question = (fields: object) => ({ categoryId: 'c', prompt: 'P', choices: [], isTrue: null, numeric: null, acceptedAnswers: [], authorCredit: 'Ada', ...fields }) as unknown as MemberQuestion;
     assert.deepEqual(draftFromQuestion(question({ type: 'true_false', isTrue: false }), '.'), { ...emptyDraft('c', 'Ada'), prompt: 'P', type: 'true_false', isTrue: false });
     assert.deepEqual(draftFromQuestion(question({ type: 'numeric', numeric: { answer: 9.8, tolerance: 0, unit: 'm' } }), ','), {
       ...emptyDraft('c', 'Ada'), prompt: 'P', type: 'numeric', numericAnswer: '9,8', numericTolerance: '', numericUnit: 'm',
     });
+  });
+});
+
+describe('Short answer and Fill in the blank in the question form (#102)', () => {
+  const base = { ...emptyDraft('c'), prompt: 'Which station guides travellers?' };
+
+  it('starts with one empty accepted answer, and sends the accepted answers as typed', () => {
+    assert.deepEqual(emptyDraft().acceptedAnswers, ['']);
+    assert.deepEqual(draftBody({ ...base, type: 'short_answer', acceptedAnswers: ['Atlas', ' The Atlas '] }, false, '.'), {
+      categoryId: 'c', prompt: 'Which station guides travellers?', type: 'short_answer', acceptedAnswers: ['Atlas', ' The Atlas '],
+    });
+    assert.deepEqual(draftBody({ ...base, type: 'fill_blank', prompt: 'The ___ guides travellers.', acceptedAnswers: ['Atlas'] }, false, '.').acceptedAnswers, ['Atlas']);
+  });
+
+  it('checks the accepted answers and the blank as the server does', () => {
+    assert.deepEqual(draftErrors({ ...base, type: 'short_answer', acceptedAnswers: ['Atlas'] }, false, '.'), []);
+    assert.deepEqual(draftErrors({ ...base, type: 'short_answer' }, false, '.').map((error) => [error.field, error.code]), [['acceptedAnswers.0', 'required']]);
+    assert.deepEqual(draftErrors({ ...base, type: 'short_answer', acceptedAnswers: ['Atlas', 'the atlas'] }, false, '.').map((error) => [error.field, error.code]), [['acceptedAnswers.1', 'duplicate']]);
+    assert.deepEqual(draftErrors({ ...base, type: 'fill_blank', acceptedAnswers: ['Atlas'] }, false, '.').map((error) => [error.field, error.code]), [['prompt', 'invalid_format']]);
+  });
+
+  it('adds up to 10 accepted answers and keeps at least one', () => {
+    assert.equal(canAddAcceptedAnswer(base), true);
+    assert.equal(canRemoveAcceptedAnswer(base), false);
+    assert.equal(canAddAcceptedAnswer({ ...base, acceptedAnswers: Array.from({ length: 10 }, (_, index) => `A${index}`) }), false);
+    assert.equal(canRemoveAcceptedAnswer({ ...base, acceptedAnswers: ['A', 'B'] }), true);
+  });
+
+  it('reads the accepted answers back into a draft', () => {
+    const question = { categoryId: 'c', prompt: 'P', type: 'short_answer', choices: [], isTrue: null, numeric: null, acceptedAnswers: ['Atlas', 'The Atlas'], authorCredit: null } as unknown as MemberQuestion;
+    assert.deepEqual(draftFromQuestion(question, '.'), { ...emptyDraft('c'), prompt: 'P', type: 'short_answer', acceptedAnswers: ['Atlas', 'The Atlas'] });
   });
 });
 

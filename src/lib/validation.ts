@@ -1,3 +1,4 @@
+import { normalizeTypedAnswer } from './answerMatching.js';
 import { fieldError, type FieldError } from './errors.js';
 import type { GradableQuestion } from './grading.js';
 import { AVAILABLE_QUESTION_TYPES, type MatchingPair, type NumericAnswer, type PlayerAnswer, type QuestionContentFields, type QuestionType } from './questionTypes.js';
@@ -157,6 +158,12 @@ export interface NormalizedQuestion extends QuestionContentFields {
 /** The Fill in the blank marker (#102): three or more underscores. */
 export const BLANK_MARKER = /_{3,}/g;
 
+/** A Fill in the blank prompt's text before and after its blank, or null when it has not exactly one (#102). */
+export function splitBlank(prompt: string): { before: string; after: string } | null {
+  const parts = prompt.split(/_{3,}/);
+  return parts.length === 2 ? { before: parts[0], after: parts[1] } : null;
+}
+
 /** Letters, digits and `-`: the `?category=` link of a category. */
 const shortNamePattern = /^[A-Za-z0-9-]+$/;
 
@@ -286,6 +293,17 @@ function contentErrors(input: QuestionInput, type: QuestionType): FieldError[] {
       const answers = input.acceptedAnswers ?? [];
       const errors = errorsOf(countError('acceptedAnswers', answers.length, limits.acceptedAnswers, 'accepted answers'));
       errors.push(...listErrors('acceptedAnswers', answers, limits.choiceText.max, 'The accepted answer'));
+      // #102: an accepted answer is compared as players' answers are, so it needs a letter or digit, and two that
+      // compare the same are one answer.
+      answers.forEach((answer, index) => {
+        const field = `acceptedAnswers.${index}`;
+        if (!answer.trim() || errors.some((error) => error.field === field)) return;
+        const normalized = normalizeTypedAnswer(answer);
+        if (!normalized) errors.push(fieldError(field, 'invalid_format', 'An accepted answer needs a letter or a digit.'));
+        else if (answers.slice(0, index).some((earlier) => normalizeTypedAnswer(earlier) === normalized)) {
+          errors.push(fieldError(field, 'duplicate', 'Each one must be different.'));
+        }
+      });
       if (type === 'fill_blank' && (input.prompt.match(BLANK_MARKER) ?? []).length !== 1) {
         errors.push(fieldError('prompt', 'invalid_format', 'A Fill in the blank question has exactly one blank: ___.'));
       }
@@ -435,7 +453,7 @@ export function displayNameError(displayName: string, field = 'displayName'): Fi
 // --- Question reports (#46) ---------------------------------------------------------
 
 /** Why a member reports a question. */
-export const REPORT_REASONS = ['wrong_answer', 'unclear', 'typo', 'outdated', 'other'] as const;
+export const REPORT_REASONS = ['wrong_answer', 'unclear', 'typo', 'outdated', 'answer_should_count', 'other'] as const;
 export type ReportReason = typeof REPORT_REASONS[number];
 export type ReportStatus = 'open' | 'resolved' | 'dismissed';
 
@@ -443,24 +461,47 @@ export type ReportStatus = 'open' | 'resolved' | 'dismissed';
 export const reportLimits = {
   note: { max: 500 },
   resolutionNote: { max: 500 },
+  /** The player's answer with "My answer should have counted" (#102), as long as a typed answer may be. */
+  answer: { max: 200 },
 } as const;
+
+/** The question types whose typed answer a member can report as "My answer should have counted" (#102). */
+export function reportsAnswers(type: QuestionType) {
+  return type === 'short_answer' || type === 'fill_blank';
+}
 
 export interface ReportInput {
   reason: string;
   note: string;
+  /** The answer the member typed; only with `answer_should_count` (#102). */
+  answer?: string;
 }
 
-/** A report as stored: the note trimmed. */
-export function normalizeReport(input: ReportInput): ReportInput {
-  return { reason: input.reason, note: input.note.trim() };
+/** A report as stored: the note and the answer trimmed. */
+export function normalizeReport(input: ReportInput): Required<ReportInput> {
+  return { reason: input.reason, note: input.note.trim(), answer: (input.answer ?? '').trim() };
 }
 
-/** A known reason, and a note of at most 500 characters, which "Something else" needs. */
-export function reportInputErrors(input: ReportInput): FieldError[] {
+/**
+ * A known reason, and a note of at most 500 characters, which "Something
+ * else" needs. "My answer should have counted" (#102) needs the answer, of a
+ * Short answer or Fill in the blank question (`questionType`, when known);
+ * every other reason has none.
+ */
+export function reportInputErrors(input: ReportInput, questionType?: QuestionType): FieldError[] {
   const reasonKnown = (REPORT_REASONS as readonly string[]).includes(input.reason);
+  const answer = input.answer ?? '';
+  const forAnswers = input.reason === 'answer_should_count';
   return errorsOf(
-    input.reason ? (reasonKnown ? null : fieldError('reason', 'not_allowed', 'Choose one of the reasons.')) : fieldError('reason', 'required', 'Choose a reason.'),
+    !input.reason
+      ? fieldError('reason', 'required', 'Choose a reason.')
+      : !reasonKnown || (forAnswers && questionType !== undefined && !reportsAnswers(questionType))
+        ? fieldError('reason', 'not_allowed', 'Choose one of the reasons.')
+        : null,
     input.reason === 'other' ? textError('note', input.note, reportLimits.note.max, 'The details') : optionalTextError('note', input.note, reportLimits.note.max, 'The details'),
+    forAnswers
+      ? textError('answer', answer, reportLimits.answer.max, 'Your answer')
+      : answer.trim() ? fieldError('answer', 'not_allowed', 'Only "My answer should have counted" takes an answer.') : null,
   );
 }
 

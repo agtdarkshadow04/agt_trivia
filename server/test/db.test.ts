@@ -85,6 +85,30 @@ describe('migrations (DATA-3, DATA-4)', () => {
     sqlite.close();
   });
 
+  it('keeps every report, without an answer, when adding the answer reason (#102)', () => {
+    const sqlite = openSqlite(':memory:');
+    runMigrations(sqlite, MIGRATIONS.slice(0, MIGRATIONS.findIndex((migration) => migration.name === '0015_report_answers')));
+    const at = '2026-01-01T00:00:00.000Z';
+    sqlite.prepare("INSERT INTO categories (id, short_name, name, description, priority, version, created_at, updated_at) VALUES ('c1', 'space', 'Space', 'About space.', 1, 1, ?, ?)").run(at, at);
+    sqlite.prepare("INSERT INTO questions (id, category_id, prompt, status, review_note, version, created_at, updated_at) VALUES ('q1', 'c1', 'Largest?', 'approved', '', 3, ?, ?)").run(at, at);
+    sqlite.prepare(`INSERT INTO question_reports (id, question_id, member_id, reason, note, status, resolution_note, resolved_by, resolved_at, version, created_at, updated_at)
+      VALUES ('r1', 'q1', 'm1', 'typo', 'Spelling.', 'resolved', 'Fixed.', 'm2', ?, 2, ?, ?)`).run(at, at, at);
+    runMigrations(sqlite);
+    assert.deepEqual(sqlite.prepare('SELECT id, question_id, member_id, reason, note, answer, status, resolution_note, resolved_by, version FROM question_reports').all(), [
+      { id: 'r1', question_id: 'q1', member_id: 'm1', reason: 'typo', note: 'Spelling.', answer: '', status: 'resolved', resolution_note: 'Fixed.', resolved_by: 'm2', version: 2 },
+    ]);
+    const insert = sqlite.prepare(`INSERT INTO question_reports (id, question_id, member_id, reason, note, answer, status, resolution_note, version, created_at, updated_at)
+      VALUES (?, 'q1', 'm1', ?, '', ?, 'open', '', 1, ?, ?)`);
+    insert.run('r2', 'answer_should_count', 'Atlas Station', at, at);
+    // The answer goes with its reason, and only with it.
+    assert.throws(() => insert.run('r3', 'answer_should_count', '', at, at), /CHECK/);
+    assert.throws(() => insert.run('r4', 'typo', 'Atlas', at, at), /CHECK/);
+    // The rebuilt table still cascades when its question goes.
+    sqlite.prepare("DELETE FROM questions WHERE id = 'q1'").run();
+    assert.equal((sqlite.prepare('SELECT count(*) AS n FROM question_reports').get() as { n: number }).n, 0);
+    sqlite.close();
+  });
+
   it('refuses a newer schema without changing it (SRV-8, DATA-4)', () => {
     const directory = mkdtempSync(join(tmpdir(), 'agt-trivia-db-'));
     try {
