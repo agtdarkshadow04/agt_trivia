@@ -1,12 +1,15 @@
 import type { MemberSession } from '../src/lib/api.js';
 import { isUuidV4 } from '../src/lib/api.js';
+import { gradeAnswer } from '../src/lib/grading.js';
+import type { PlayerAnswer, QuestionType } from '../src/lib/questionTypes.js';
 import { fieldError, type FieldError } from '../src/lib/errors.js';
-import { isCorrectSelection, shuffle } from '../src/lib/quiz.js';
+import { playerAnswerError } from '../src/lib/validation.js';
 import { answerPoints, drawSpread, isLate, RANKED_SCORING, runTimeUp, streakBonuses } from '../src/lib/ranked.js';
 import { settingValues, type AppContext } from './context.js';
 import { withDataWrite } from './dataWrite.js';
 import type { Database } from './db.js';
 import { HttpError, MaintenanceError } from './http.js';
+import { playableQuestion } from './quizRoutes.js';
 import { getQuestion } from './repository/questions.js';
 import * as repo from './repository/ranked.js';
 import { readSettings } from './repository/settings.js';
@@ -52,9 +55,12 @@ export interface RankedTotals {
 
 export interface RankedQuestionView {
   position: number;
+  type: QuestionType;
   prompt: string;
-  /** Shuffled each time the question is shown. */
+  /** Shuffled each time the question is shown, as in the quiz (#100). */
   choices: { id: string; text: string }[];
+  matches: { id: string; text: string }[];
+  unit: string;
   /** More than one answer is correct: players choose every correct one. */
   multi: boolean;
   servedAt: string;
@@ -317,13 +323,17 @@ export class RankedService {
       }
       if (answer.status === 'pending') repo.markServed(this.db, run.id, answer.position, now);
       const servedAt = answer.servedAt ?? now.toISOString();
+      const { type, prompt, choices, matches, unit, multiAnswer } = playableQuestion(question, this.random);
       return {
         run: this.view(repo.getRun(this.db, run.id)!, settings['ranked.ratingRuns']),
         question: {
           position: answer.position,
-          prompt: question.prompt,
-          choices: shuffle(question.choices, this.random).map((choice) => ({ id: choice.id, text: choice.text })),
-          multi: question.choices.filter((choice) => choice.isCorrect).length > 1,
+          type,
+          prompt,
+          choices,
+          matches,
+          unit,
+          multi: multiAnswer,
           servedAt,
           deadline: new Date(Date.parse(servedAt) + limitMs).toISOString(),
           remainingMs: Math.max(0, Date.parse(servedAt) + limitMs - now.getTime()),
@@ -339,7 +349,7 @@ export class RankedService {
    * The reply says only whether it arrived in time, never whether it is right.
    * The last answer finishes the run.
    */
-  answer(runId: string, position: number, choiceIds: readonly string[]): { run: RankedRunView; late: boolean } {
+  answer(runId: string, position: number, given: PlayerAnswer): { run: RankedRunView; late: boolean } {
     const settings = requireOpen(this.context);
     const run = this.activeOwnRun(runId);
     const current = repo.runAnswers(this.db, run.id).find((answer) => answer.status === 'pending' || answer.status === 'served');
@@ -352,16 +362,12 @@ export class RankedService {
     if (!question || question.status !== 'approved') {
       repo.closeAnswer(this.db, run.id, position, { status: 'left_out' }, now);
     } else {
-      const ids = choiceIds.map((id) => id.toLowerCase());
-      const problems: FieldError[] = [];
-      if (!ids.length) problems.push(fieldError('choiceIds', 'too_few', 'Choose at least one answer.', { min: 1 }));
-      else if (new Set(ids).size !== ids.length) problems.push(fieldError('choiceIds', 'duplicate', 'Each answer is chosen once.'));
-      else if (ids.some((id) => !question.choices.some((choice) => choice.id === id))) problems.push(fieldError('choiceIds', 'not_allowed', 'An answer does not belong to the question.'));
-      if (problems.length) throw new HttpError(400, 'validation_failed', 'The answer is not valid.', { fields: problems });
+      const problem = playerAnswerError(question, given, true);
+      if (problem) throw new HttpError(400, 'validation_failed', 'The answer is not valid.', { fields: [problem] });
       const limitMs = run.secondsPerQuestion * 1000;
       const elapsed = now.getTime() - Date.parse(current.servedAt!);
       late = isLate(elapsed, limitMs);
-      const correct = !late && isCorrectSelection(ids, question.choices.filter((choice) => choice.isCorrect).map((choice) => choice.id));
+      const correct = !late && gradeAnswer(question, given);
       repo.closeAnswer(this.db, run.id, position, late
         ? { status: 'expired' }
         : { status: 'answered', answeredAt: now.toISOString(), correct, points: answerPoints(correct, elapsed, limitMs) }, now);

@@ -25,6 +25,12 @@ All notable changes to AGT Galactic Trivia are documented in this file. The form
 - `POST /api/quiz/check` checks one practice answer on the server, for visitors and members alike, and returns the
   correct answers; it writes nothing and is limited by the new `rateLimits.quizChecks` (600 per 15 minutes) (#98).
 - Quiz questions carry `multiAnswer`, so the player UI still shows checkboxes for a multi-answer question (#98).
+- **Question types** (#100): every question has a `type`. The schema, validation, storage and grading for True/False,
+  Numeric, Short answer, Fill in the blank, Ordering and Matching are in place, shared by the practice check, saved
+  results and ranked runs, all or nothing. Members can still write only multiple choice: each other type opens with its
+  form and play screen (#101–#104). Quiz and ranked questions carry `type`, `matches` and `unit`; a check returns
+  `correctOrder`, `correctPairs`, `correctNumber`, `tolerance` and `acceptedAnswers` as well; member questions carry
+  `type`, `isTrue`, `numeric`, `acceptedAnswers`, `items` and `pairs`. See *Question types* in `docs/API.md`.
 
 - `GET /api/settings/public` returns `iam: { signIn }`, the AGT sign-in flag of AGT Web Application Specification
   7.0.0 (IAM-1).
@@ -32,6 +38,12 @@ All notable changes to AGT Galactic Trivia are documented in this file. The form
   address." (`400 validation_failed` with the field code `email_not_allowed`, spec IAM-5), in every language.
 
 ### Changed
+
+- A migration gives every question a type (multiple choice for every existing question) and rebuilds the
+  `question_choices` table with a side and pair key, keeping every choice and its ID (#100).
+- A practice check (`POST /api/quiz/check`) that names a choice the question does not have, or a choice twice, is
+  refused with `400 validation_failed` on `answer.choiceIds` instead of counting as wrong, as saved results and ranked
+  answers already were. All three now share one answer check (#100).
 
 - **Spec:** the app follows AGT Web Application Specification **7.0.0** (tag `v7.0.0`). The spec now standardizes
   member accounts (§9.4) and AGT sign-in (§9.5), so they are no longer deviations.

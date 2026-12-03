@@ -62,6 +62,29 @@ describe('migrations (DATA-3, DATA-4)', () => {
     sqlite.close();
   });
 
+  it('keeps every question and choice as multiple choice when adding question types (#100)', () => {
+    const sqlite = openSqlite(':memory:');
+    runMigrations(sqlite, MIGRATIONS.slice(0, MIGRATIONS.findIndex((migration) => migration.name === '0014_question_types')));
+    const at = '2026-01-01T00:00:00.000Z';
+    sqlite.prepare("INSERT INTO categories (id, short_name, name, description, priority, version, created_at, updated_at) VALUES ('c1', 'space', 'Space', 'About space.', 1, 1, ?, ?)").run(at, at);
+    sqlite.prepare("INSERT INTO questions (id, category_id, prompt, status, review_note, version, created_at, updated_at) VALUES ('q1', 'c1', 'Largest?', 'approved', '', 3, ?, ?)").run(at, at);
+    const choice = sqlite.prepare('INSERT INTO question_choices (id, question_id, position, text, is_correct, created_at, updated_at) VALUES (?, \'q1\', ?, ?, ?, ?, ?)');
+    choice.run('ch1', 0, 'Jupiter', 1, at, at);
+    choice.run('ch2', 1, 'Mars', 0, at, at);
+    runMigrations(sqlite);
+    assert.deepEqual(sqlite.prepare('SELECT id, type, numeric_answer, numeric_tolerance, numeric_unit, version FROM questions').all(), [
+      { id: 'q1', type: 'choice', numeric_answer: null, numeric_tolerance: null, numeric_unit: null, version: 3 },
+    ]);
+    assert.deepEqual(sqlite.prepare('SELECT id, question_id, side, position, text, is_correct, pair_key, created_at FROM question_choices ORDER BY position').all(), [
+      { id: 'ch1', question_id: 'q1', side: 'main', position: 0, text: 'Jupiter', is_correct: 1, pair_key: null, created_at: at },
+      { id: 'ch2', question_id: 'q1', side: 'main', position: 1, text: 'Mars', is_correct: 0, pair_key: null, created_at: at },
+    ]);
+    // The rebuilt table still cascades when its question goes.
+    sqlite.prepare("DELETE FROM questions WHERE id = 'q1'").run();
+    assert.equal((sqlite.prepare('SELECT count(*) AS n FROM question_choices').get() as { n: number }).n, 0);
+    sqlite.close();
+  });
+
   it('refuses a newer schema without changing it (SRV-8, DATA-4)', () => {
     const directory = mkdtempSync(join(tmpdir(), 'agt-trivia-db-'));
     try {

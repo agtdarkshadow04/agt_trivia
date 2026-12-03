@@ -119,14 +119,38 @@ another existing category (`targetCategoryId` `required` or `not_allowed`). Each
 so someone editing it is asked to reload; members' saved results keep the old category. Moved questions whose text a
 question of the target already has are counted in a `targetCategoryId` `duplicate` notice (`params.count`).
 
+## Question types (#100)
+
+Every question has a `type`. Multiple choice (`choice`) is the only type members may write until the release that
+brings each other type's form and play screen; until then a question of another type is refused with
+`400 validation_failed` and the field error `type` `not_allowed`. A question carries only the fields of its type, and
+a field of another type is `not_allowed`. Grading is all or nothing, on the server, for every type.
+
+| Type | Author's fields | What players see | Player's answer | Right when |
+| --- | --- | --- | --- | --- |
+| `choice` | `choices`: 2 to 4 `{ text, isCorrect }`, one or more correct | `choices` shuffled; `multiAnswer` | `choiceIds` | exactly the correct choices |
+| `true_false` | `isTrue` | `choices`: True, then False | `choiceIds` (one) | the right one |
+| `numeric` | `numeric: { answer, tolerance, unit }` (each number at most 10¹² in absolute value, `tolerance` ≥ 0, `unit` up to 20 characters or empty) | no choices; `unit` | `number` | within `tolerance` of `answer` |
+| `short_answer` | `acceptedAnswers`: 1 to 10 texts | no choices | `text` (up to 200 characters) | it equals an accepted answer, ignoring case, accents and extra spaces |
+| `fill_blank` | `acceptedAnswers`, and a prompt with exactly one blank, `___` (three or more underscores; `prompt` `invalid_format` otherwise) | no choices | `text` | as `short_answer` |
+| `ordering` | `items`: 3 to 6 texts in the right order | `choices`: the items shuffled, never already in order | `order`: every item ID once | every item in place |
+| `matching` | `pairs`: 3 to 6 `{ left, right }` | `choices` (left) and `matches` (right), each side shuffled | `pairs`: `[{ leftId, rightId }]` | every pair right |
+
+Texts are trimmed and unique within their list, ignoring case (`<field>.N` `duplicate`); a Matching pair's errors
+name `pairs.N.left` or `pairs.N.right`. A player's answer naming a choice, item or pair the question does not have,
+or one twice, is `400 validation_failed` on that answer field; a missing answer counts as wrong, except in a ranked run,
+where every answer is required. The check of an answer (#98) returns the correct answer in the fields of its type:
+`correctChoiceIds`, `correctNumber` and `tolerance`, `acceptedAnswers`, `correctOrder` (item IDs) or `correctPairs`;
+the others are empty or `null`.
+
 ## Score history (#21)
 
 Every member, whatever their role, keeps their own results, and only they can read or clear them: the routes act on
-the signed-in member and take no member ID. `POST /api/member/results` carries the chosen choice IDs of each question
-played, never a score. The server grades them against the category's approved questions as they are now:
+the signed-in member and take no member ID. `POST /api/member/results` carries each answer in the field of its question's type
+(see *Question types*), never a score. The server grades them against the category's approved questions as they are now:
 
-- Each question may be answered once (`answers.N` `duplicate`), each choice chosen once, and every choice must be one
-  of the question's (`not_allowed`). An empty `choiceIds` counts as wrong; a multi-answer question counts only with
+- Each question may be answered once (`answers.N` `duplicate`), each choice, item or pair given once, and every one must
+  be the question's, in the field of its type (`answers.N` `not_allowed` or `duplicate`). An empty answer counts as wrong; a multi-answer question counts only with
   exactly its correct choices.
 - A question approved in another category is refused (`answers.N` `not_allowed`). A question that is no longer
   approved, or no longer exists, is left out of the score and listed in `skippedQuestionIds`; when nothing is left,
@@ -163,8 +187,8 @@ twice adds nothing. The audit log records the action, the files and the counts, 
 | `GET /api/health` | `{ "status": "ok" }` when the server and its database answer (SRV-11) |
 | `GET /api/settings/public` | The settings the player UI needs: `siteTitle`, `supportUrl`, `quizShortLength`, `quizLongLength`, `iam` (`{ signIn }`: AGT sign-in is on and configured, spec IAM-1), `agtSignIn` (the same value; **deprecated** since 3.0.0, removed in 4.0.0: read `iam.signIn`) and `ranked` (`ranked.enabled`, #66) (CFG-10). `leaderboards` was removed in 3.0.0 (#96) |
 | `GET /api/categories` | Every category, `[{ id, shortName, name, description, priority, questionCount }]`, lower `priority` first, then by name; `questionCount` counts approved questions. A plain array (API-8) |
-| `GET /api/categories/{id}/quiz?length=short\|long\|all` | A random quiz: `{ category, length, questions, attempt }`, with `quiz.shortLength`, `quiz.longLength` or all approved questions (fewer when the category has fewer). Each question is `{ id, prompt, choices: [{ id, text }], multiAnswer, authorCredit }`, choices shuffled anew for every quiz (each keeps its ID); `multiAnswer` is true when more than one choice is correct. Since 3.0.0 there is no answer key (`correctChoiceIds` was removed, #98): check each answer with `POST /api/quiz/check`. `attempt` is `{ id, token, expiresAt }`, the signed attempt the check and a member's result take (#45). An unknown or malformed `id` answers `404 not_found` |
-| `POST /api/quiz/check` | `{ attemptToken, questionId, answer: { choiceIds } }`: checks one answer of a drawn quiz (#98), for visitors and members alike; `200 { questionId, correct, correctChoiceIds }`. Empty `choiceIds`, or a choice the question does not have, counts as wrong. Needs the CSRF header, writes nothing (so no ALTCHA, ALT-1), and is limited by `rateLimits.quizChecks`. `400 attempt_invalid` (`params.reason` `invalid` or `expired`) for a token this server did not sign or one older than a day; `404 not_found` for a question that is not an approved question of the attempt's category (unapproved, moved or deleted since the draw: the player UI counts it as withdrawn) |
+| `GET /api/categories/{id}/quiz?length=short\|long\|all` | A random quiz: `{ category, length, questions, attempt }`, with `quiz.shortLength`, `quiz.longLength` or all approved questions (fewer when the category has fewer). Each question is `{ id, type, prompt, choices: [{ id, text }], matches: [{ id, text }], unit, multiAnswer, authorCredit }` (see *Question types*), choices shuffled anew for every quiz (each keeps its ID); `multiAnswer` is true when more than one choice is correct. Since 3.0.0 there is no answer key (`correctChoiceIds` was removed, #98): check each answer with `POST /api/quiz/check`. `attempt` is `{ id, token, expiresAt }`, the signed attempt the check and a member's result take (#45). An unknown or malformed `id` answers `404 not_found` |
+| `POST /api/quiz/check` | `{ attemptToken, questionId, answer }`: checks one answer of a drawn quiz (#98), for visitors and members alike; `200 { questionId, correct, correctChoiceIds, correctOrder, correctPairs, correctNumber, tolerance, acceptedAnswers }`. The answer goes in the field of the question's type (see *Question types*); a missing or empty one counts as wrong, while another type's field or a choice the question does not have (or gives twice) is `400 validation_failed` on `answer.<field>`. Needs the CSRF header, writes nothing (so no ALTCHA, ALT-1), and is limited by `rateLimits.quizChecks`. `400 attempt_invalid` (`params.reason` `invalid` or `expired`) for a token this server did not sign or one older than a day; `404 not_found` for a question that is not an approved question of the attempt's category (unapproved, moved or deleted since the draw: the player UI counts it as withdrawn) |
 | `GET /api/setup/status` | `{ adminExists, setupPasswordConfigured }` (AUTH-5) |
 | `POST /api/setup` | `{ setupPassword, username, password }`: creates the Admin with `AGT_TRIVIA_SETUP_PASSWORD` and signs it in; `201 { username }` |
 | `POST /api/admin/login` | `{ username, password }`: signs the Admin in; `200 { username }` |
@@ -176,11 +200,11 @@ twice adds nothing. The audit log records the action, the files and the counts, 
 | `POST /api/member/logout` | Ends the member session; `204` |
 | `GET /api/member/session` | The signed-in member |
 | `POST /api/member/password` | `{ currentPassword, password }`: changes a local member's password, ends their other sessions; `200` the member. An AGT member gets `409 managed_by_iam` (spec MEM-6) |
-| `GET /api/member/questions` | Questions, newest first: `{ items, nextCursor }` (API-8; `limit`, `cursor`, `status`, `categoryId`, `q` to search the text, `mine=true`). Editors see only their own; Moderators every question. Each is `{ id, categoryId, prompt, status, choices: [{ id, text, isCorrect }], authorCredit, reviewNote, createdBy, createdByName, approvedAt, version, createdAt, updatedAt }` (#19) |
+| `GET /api/member/questions` | Questions, newest first: `{ items, nextCursor }` (API-8; `limit`, `cursor`, `status`, `categoryId`, `q` to search the text, `mine=true`). Editors see only their own; Moderators every question. Each is `{ id, categoryId, prompt, status, type, choices: [{ id, text, isCorrect }], isTrue, numeric, acceptedAnswers, items, pairs, authorCredit, reviewNote, createdBy, createdByName, approvedAt, version, createdAt, updatedAt }` (#19) |
 | `GET /api/member/preferences`, `PUT /api/member/preferences` | The member's own `{ leaderboardOptIn }` (#49); any member, for themselves. `GET` answers the preferences, `PUT` answers `{ preferences, notices }` (API-2; the bare preferences before 3.0.0, #63) |
 | `GET /api/member/question-counts` | `{ mine: { draft, pending, approved, rejected }, reviewQueue, openReports }`: the member's own questions by status, and for Moderators the number of pending questions and of open question reports (#46; both `null` for Editors) |
 | `GET /api/member/questions/{id}` | One question. A question an Editor did not write answers `404` |
-| `POST /api/member/questions` | `{ categoryId, prompt, choices: [{ text, isCorrect }], authorCredit? }`: a new draft; `201 { question, notices }` |
+| `POST /api/member/questions` | `{ categoryId, prompt, type?, choices: [{ text, isCorrect }], authorCredit? }` and the other fields of its type (*Question types*; `type` defaults to `choice`): a new draft; `201 { question, notices }` |
 | `PUT /api/member/questions/{id}` | The same fields and `version`: replaces the question; a rejected one becomes a draft; `200 { question, notices }` |
 | `DELETE /api/member/questions/{id}?version=` | Deletes the question and its answers; `204` |
 | `POST /api/member/questions/{id}/submit` | `{ version }`: draft or rejected → pending; `200` the question |
@@ -200,8 +224,8 @@ twice adds nothing. The audit log records the action, the files and the counts, 
 | `DELETE /api/member/results` | Clears the member's own history; `204` |
 | `GET /api/member/stats` | Per category that still exists: `[{ categoryId, categoryName, plays, bestPercent, averagePercent, lastPlayedAt, recentPercents }]`, the most recently played first; percentages are rounded like `percent`; `recentPercents` holds the latest 10 results' percentages, oldest first (#72) |
 | `POST /api/member/ranked/runs` | Starts a ranked run, forfeiting the member's open one (#66); `201 { run, notices }` |
-| `POST /api/member/ranked/runs/{id}/next` | Shows the current question and records when; `200 { run, question }` with `question` `{ position, prompt, choices: [{ id, text }], multi, servedAt, deadline, remainingMs }`, or null once the run has finished |
-| `POST /api/member/ranked/runs/{id}/answers` | `{ position, choiceIds }`: answers the question being shown; `200 { run, late }`, never whether it was right |
+| `POST /api/member/ranked/runs/{id}/next` | Shows the current question and records when; `200 { run, question }` with `question` `{ position, type, prompt, choices: [{ id, text }], matches, unit, multi, servedAt, deadline, remainingMs }`, or null once the run has finished |
+| `POST /api/member/ranked/runs/{id}/answers` | `{ position, choiceIds }` (or the answer field of the question's type, required): answers the question being shown; `200 { run, late }`, never whether it was right |
 | `GET /api/member/ranked/runs/{id}` | One of the member's runs: `{ id, status, questionCount, secondsPerQuestion, closedCount, startedAt, finishedAt, totals }`; `totals` (`{ score, correctCount, countedCount, averageAnswerMs, rating, ratingChange }`) only once ended |
 | `GET /api/member/ranked/me` | `{ enabled, questionsPerRun, secondsPerQuestion, rating, runs, provisional, accuracy, rank, activeRunId, history }`: the member's own rating and latest 20 ended runs (totals only) |
 | `GET /api/ranked/leaderboard` | Public while `ranked.enabled` is on: `{ ratingRuns, provisionalRuns, entries: [{ rank, displayName, rating, runs, accuracy }], provisional: [...] }` |

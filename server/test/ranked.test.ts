@@ -202,7 +202,7 @@ describe('ranked timing and scoring (#66)', () => {
     for (const ms of elapsed) {
       const { question } = await write((ranked) => ranked.next(run.id));
       advance(ms);
-      await write((ranked) => ranked.answer(run.id, question!.position, rightOf(byPrompt.get(question!.prompt)!)));
+      await write((ranked) => ranked.answer(run.id, question!.position, { choiceIds: rightOf(byPrompt.get(question!.prompt)!) }));
     }
     const { totals } = await write((ranked) => ranked.get(run.id));
     // 150 + (125 + 10) + (100 + 20).
@@ -216,10 +216,10 @@ describe('ranked timing and scoring (#66)', () => {
     const run = await write((ranked) => ranked.start());
     // In time, right: 150. Within the 2-second allowance, right: 100, no streak bonus after a late answer.
     let { question } = await write((ranked) => ranked.next(run.id));
-    await write((ranked) => ranked.answer(run.id, question!.position, rightOf(byPrompt.get(question!.prompt)!)));
+    await write((ranked) => ranked.answer(run.id, question!.position, { choiceIds: rightOf(byPrompt.get(question!.prompt)!) }));
     ({ question } = await write((ranked) => ranked.next(run.id)));
     advance(22_500);
-    const late = await write((ranked) => ranked.answer(run.id, question!.position, rightOf(byPrompt.get(question!.prompt)!)));
+    const late = await write((ranked) => ranked.answer(run.id, question!.position, { choiceIds: rightOf(byPrompt.get(question!.prompt)!) }));
     assert.equal(late.late, true);
     // The third question is shown, then never answered: asking again after its time expires it and ends the run.
     await write((ranked) => ranked.next(run.id));
@@ -239,11 +239,11 @@ describe('ranked timing and scoring (#66)', () => {
     const target = byPrompt.get(question!.prompt)!;
     await withDataWrite(context.operations, () => context.db.connection.prepare("UPDATE questions SET status = 'draft' WHERE id = ?").run(target.id));
     try {
-      const answered = await write((ranked) => ranked.answer(run.id, question!.position, rightOf(target)));
+      const answered = await write((ranked) => ranked.answer(run.id, question!.position, { choiceIds: rightOf(target) }));
       assert.equal(answered.late, false);
       for (let index = 0; index < 2; index += 1) {
         const step = await write((ranked) => ranked.next(run.id));
-        await write((ranked) => ranked.answer(run.id, step.question!.position, rightOf(byPrompt.get(step.question!.prompt)!)));
+        await write((ranked) => ranked.answer(run.id, step.question!.position, { choiceIds: rightOf(byPrompt.get(step.question!.prompt)!) }));
       }
       const { totals } = await write((ranked) => ranked.get(run.id));
       assert.equal(totals!.countedCount, 2);
@@ -260,6 +260,54 @@ describe('ranked timing and scoring (#66)', () => {
     await withDataWrite(context.operations, () => context.db.connection.prepare('DELETE FROM members WHERE id = ?').run(id));
     assert.equal((context.db.connection.prepare('SELECT count(*) AS count FROM ranked_runs WHERE member_id = ?').get(id) as { count: number }).count, 0);
     assert.equal((context.db.connection.prepare('SELECT count(*) AS count FROM ranked_answers WHERE run_id NOT IN (SELECT id FROM ranked_runs)').get() as { count: number }).count, 0);
+  });
+});
+
+describe('ranked runs with other question types (#100)', () => {
+  const context = testContext(config());
+  const byPrompt = new Map<string, Question>();
+  before(async () => {
+    await withDataWrite(context.operations, () => {
+      const category = insertCategory(context.db, { shortName: 'types', name: 'Types', description: 'd', priority: 5 });
+      const empty = { choices: [] };
+      for (const question of [
+        sampleQuestion(category.id, 'Gravity?', { ...empty, type: 'numeric', numeric: { answer: 9.8, tolerance: 0.1, unit: 'm/s²' } }),
+        sampleQuestion(category.id, 'Guide?', { ...empty, type: 'short_answer', acceptedAnswers: ['Atlas'] }),
+        sampleQuestion(category.id, 'Order?', { ...empty, type: 'ordering', items: ['One', 'Two', 'Three'] }),
+      ]) {
+        const stored = insertQuestion(context.db, question);
+        byPrompt.set(stored.prompt, stored);
+      }
+    });
+    await createMember(context, 't.types');
+  });
+  after(() => context.close());
+
+  const rightAnswer = (question: Question) => (question.type === 'numeric' ? { number: 9.79 }
+    : question.type === 'short_answer' ? { text: 'atlas' }
+      : { order: question.choices.map((item) => item.id) });
+
+  it('shows each type without its answer, refuses an empty or foreign answer, and grades the rest', async () => {
+    const { write } = clocked(context, 't.types');
+    const run = await write((ranked) => ranked.start());
+    for (let index = 0; index < 3; index += 1) {
+      const { question } = await write((ranked) => ranked.next(run.id));
+      const stored = byPrompt.get(question!.prompt)!;
+      assert.equal(question!.type, stored.type);
+      assert.equal(question!.unit, stored.type === 'numeric' ? 'm/s²' : '');
+      assert.equal(question!.choices.length, stored.type === 'ordering' ? 3 : 0);
+      const field = stored.type === 'numeric' ? 'number' : stored.type === 'short_answer' ? 'text' : 'order';
+      // A ranked answer is required, and only in the question's own field.
+      await assert.rejects(write((ranked) => ranked.answer(run.id, question!.position, {})), (error: { fields: { field: string }[] }) => error.fields[0].field === field);
+      await assert.rejects(write((ranked) => ranked.answer(run.id, question!.position, { choiceIds: ['x'] })), (error: { fields: { field: string; code: string }[] }) => (
+        error.fields[0].field === 'choiceIds' && error.fields[0].code === 'not_allowed'
+      ));
+      const answered = await write((ranked) => ranked.answer(run.id, question!.position, rightAnswer(stored)));
+      assert.equal('correct' in answered, false, 'a ranked answer never says whether it was right');
+    }
+    const { totals } = await write((ranked) => ranked.get(run.id));
+    assert.equal(totals!.correctCount, 3);
+    assert.equal(totals!.countedCount, 3);
   });
 });
 
@@ -300,7 +348,7 @@ describe('abandoned ranked runs (#99)', () => {
     advance(60_000);
     const { question } = await write((ranked) => ranked.next(run.id));
     const servedAt = clock.now.getTime();
-    await write((ranked) => ranked.answer(run.id, question!.position, rightOf(byPrompt.get(question!.prompt)!)));
+    await write((ranked) => ranked.answer(run.id, question!.position, { choiceIds: rightOf(byPrompt.get(question!.prompt)!) }));
     // The member left after answering the first question: it and the two after it each get their time.
     assert.deepEqual(abandonedRuns(context, new Date(servedAt + 3 * step)), []);
     assert.equal(await closeAt(new Date(servedAt + 3 * step)), 0);
@@ -316,7 +364,7 @@ describe('abandoned ranked runs (#99)', () => {
     const run = await write((ranked) => ranked.start());
     let shown = await write((ranked) => ranked.next(run.id));
     advance(10_000);
-    await write((ranked) => ranked.answer(run.id, shown.question!.position, rightOf(byPrompt.get(shown.question!.prompt)!)));
+    await write((ranked) => ranked.answer(run.id, shown.question!.position, { choiceIds: rightOf(byPrompt.get(shown.question!.prompt)!) }));
     // Back within the time: the run carries on.
     advance(30_000);
     shown = await write((ranked) => ranked.next(run.id));
@@ -434,7 +482,7 @@ describe("the ranked draw: the Admin's categories and the cooldown (#66)", () =>
       for (let position = 0; position < 3; position += 1) {
         const { question } = await write((ranked) => ranked.next(started.id));
         seen.add(question!.prompt);
-        await write((ranked) => ranked.answer(started.id, question!.position, [question!.choices[0].id]));
+        await write((ranked) => ranked.answer(started.id, question!.position, { choiceIds: [question!.choices[0].id] }));
       }
     }
     assert.equal(seen.size, 6, 'no question twice within the cooldown');
@@ -465,7 +513,7 @@ describe('the ranked board (#66)', () => {
       for (let position = 0; position < 3; position += 1) {
         const { question } = await write((ranked) => ranked.next(run.id));
         const seeded = byPrompt.get(question!.prompt)!;
-        await write((ranked) => ranked.answer(run.id, question!.position, position < right ? rightOf(seeded) : wrongOf(seeded)));
+        await write((ranked) => ranked.answer(run.id, question!.position, { choiceIds: position < right ? rightOf(seeded) : wrongOf(seeded) }));
       }
     }
   }

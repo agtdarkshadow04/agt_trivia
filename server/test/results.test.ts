@@ -237,6 +237,61 @@ describe('member score history', () => {
   });
 });
 
+describe('saving results with other question types (#100)', () => {
+  const context = testContext();
+  let app: FastifyInstance;
+  let categoryId: string;
+  let numeric: Question;
+  let ordering: Question;
+  let matching: Question;
+  let cookie: string;
+  before(async () => {
+    app = buildApp(context);
+    await app.ready();
+    categoryId = (await seedQuiz(context, 0)).category.id;
+    const empty = { choices: [] };
+    [numeric, ordering, matching] = await withDataWrite(context.operations, () => [
+      insertQuestion(context.db, sampleQuestion(categoryId, 'Gravity?', { ...empty, type: 'numeric', numeric: { answer: 9.8, tolerance: 0.1, unit: '' } })),
+      insertQuestion(context.db, sampleQuestion(categoryId, 'Order?', { ...empty, type: 'ordering', items: ['One', 'Two', 'Three'] })),
+      insertQuestion(context.db, sampleQuestion(categoryId, 'Match?', {
+        ...empty, type: 'matching', pairs: [{ left: 'A', right: '1' }, { left: 'B', right: '2' }, { left: 'C', right: '3' }],
+      })),
+    ]);
+    await createMember(context, 'r.types');
+    cookie = await memberCookie(context, 'r.types');
+  });
+  after(async () => { await app.close(); context.close(); });
+
+  const submit = (answers: { questionId: string }[]) => app.inject({
+    method: 'POST', url: '/api/member/results', headers: { cookie, ...csrf },
+    payload: {
+      categoryId, length: 'all', answers,
+      attemptToken: issueAttempt(context.db, { categoryId, length: 'all', questionIds: answers.map((entry) => entry.questionId) }).token,
+    },
+  });
+  const pairsOf = (question: Question) => question.choices.map((left) => ({ leftId: left.id, rightId: question.matches.find((right) => right.pairKey === left.pairKey)!.id }));
+
+  it('grades numbers, orders and pairs on the server', async () => {
+    const response = await submit([
+      { questionId: numeric.id, number: 9.85 } as never,
+      { questionId: ordering.id, order: [...ordering.choices.map((item) => item.id)].reverse() } as never,
+      { questionId: matching.id, pairs: pairsOf(matching) } as never,
+    ]);
+    assert.equal(response.statusCode, 201, response.body);
+    assert.equal(response.json().result.score, 2);
+    assert.equal(response.json().result.total, 3);
+  });
+
+  it('refuses another type\'s field and items of another question, naming the answer', async () => {
+    const wrongField = await submit([{ questionId: numeric.id, choiceIds: [] } as never]);
+    assert.equal(wrongField.statusCode, 400);
+    assert.deepEqual(wrongField.json().fields.map((field: { field: string; code: string }) => [field.field, field.code]), [['answers.0', 'not_allowed']]);
+    const foreign = await submit([{ questionId: matching.id, pairs: [{ leftId: ordering.choices[0].id, rightId: matching.matches[0].id }] } as never]);
+    assert.equal(foreign.statusCode, 400);
+    assert.equal(foreign.json().fields[0].field, 'answers.0');
+  });
+});
+
 describe('signed quiz attempts (#45)', () => {
   const context = testContext();
   let app: FastifyInstance;

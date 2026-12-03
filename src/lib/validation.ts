@@ -1,4 +1,6 @@
 import { fieldError, type FieldError } from './errors.js';
+import type { GradableQuestion } from './grading.js';
+import { AVAILABLE_QUESTION_TYPES, type MatchingPair, type NumericAnswer, type PlayerAnswer, type QuestionContentFields, type QuestionType } from './questionTypes.js';
 
 /**
  * Semantic validation shared by the server and the browser (REPO-3, FE-6):
@@ -98,6 +100,14 @@ export const questionLimits = {
   prompt: { max: 300 },
   choices: { min: 2, max: 4 },
   choiceText: { max: 200 },
+  /** Short answer and Fill in the blank (#102). */
+  acceptedAnswers: { min: 1, max: 10 },
+  /** Ordering (#103) and Matching (#104). */
+  items: { min: 3, max: 6 },
+  pairs: { min: 3, max: 6 },
+  /** Numeric (#101): the answer and tolerance in absolute value, and the unit's length. */
+  numeric: { max: 1e12 },
+  unit: { max: 20 },
   authorCredit: { max: 64 },
   reviewNote: { max: 1000 },
   /** Prompts longer than this get a notice, not an error (the sheet's "10–15 words" guideline, API-2). */
@@ -119,13 +129,33 @@ export interface ChoiceInput {
   isCorrect: boolean;
 }
 
+/**
+ * A question as written (#15, #100). `type` defaults to `choice`; only the
+ * fields of its type may be set (each defaults to empty).
+ */
 export interface QuestionInput {
   prompt: string;
-  choices: readonly ChoiceInput[];
+  type?: QuestionType;
+  choices?: readonly ChoiceInput[];
+  isTrue?: boolean | null;
+  numeric?: NumericAnswer | null;
+  acceptedAnswers?: readonly string[];
+  items?: readonly string[];
+  pairs?: readonly MatchingPair[];
   /** The "Submitted by" credit; empty or null for none. */
   authorCredit: string | null;
   reviewNote?: string;
 }
+
+/** A question as stored: every field set. */
+export interface NormalizedQuestion extends QuestionContentFields {
+  prompt: string;
+  authorCredit: string | null;
+  reviewNote: string;
+}
+
+/** The Fill in the blank marker (#102): three or more underscores. */
+export const BLANK_MARKER = /_{3,}/g;
 
 /** Letters, digits and `-`: the `?category=` link of a category. */
 const shortNamePattern = /^[A-Za-z0-9-]+$/;
@@ -168,47 +198,190 @@ export function categoryErrors(input: CategoryInput): FieldError[] {
   );
 }
 
-/** A question as stored: texts trimmed, an empty credit as null, an absent review note as empty. */
-export function normalizeQuestion(input: QuestionInput): Required<QuestionInput> {
+/** A question as stored: texts trimmed, an empty credit as null, an absent review note as empty, every type field set. */
+export function normalizeQuestion(input: QuestionInput): NormalizedQuestion {
   const credit = input.authorCredit?.trim() ?? '';
+  const numeric = input.numeric ?? null;
   return {
     prompt: input.prompt.trim(),
-    choices: input.choices.map((choice) => ({ text: choice.text.trim(), isCorrect: choice.isCorrect })),
+    type: input.type ?? 'choice',
+    choices: (input.choices ?? []).map((choice) => ({ text: choice.text.trim(), isCorrect: choice.isCorrect })),
+    isTrue: input.isTrue ?? null,
+    numeric: numeric && { answer: numeric.answer, tolerance: numeric.tolerance, unit: numeric.unit.trim() },
+    acceptedAnswers: (input.acceptedAnswers ?? []).map((answer) => answer.trim()),
+    items: (input.items ?? []).map((item) => item.trim()),
+    pairs: (input.pairs ?? []).map((pair) => ({ left: pair.left.trim(), right: pair.right.trim() })),
     authorCredit: credit || null,
     reviewNote: (input.reviewNote ?? '').trim(),
   };
 }
 
+/** The number of `items` must be from `min` to `max`. */
+function countError(field: string, count: number, limits: { min: number; max: number }, what: string): FieldError | null {
+  if (count < limits.min) return fieldError(field, 'too_few', `A question needs at least ${limits.min} ${what}.`, { min: limits.min });
+  if (count > limits.max) return fieldError(field, 'too_many', `A question has at most ${limits.max} ${what}.`, { max: limits.max });
+  return null;
+}
+
+/** Each text of a list: required, at most `max`, and different from the earlier ones (ignoring case). */
+function listErrors(field: string, texts: readonly string[], max: number, label: string): FieldError[] {
+  return texts.flatMap((text, index) => {
+    const problem = textError(`${field}.${index}`, text, max, label)
+      ?? (texts.slice(0, index).some((earlier) => earlier.trim() && sameText(earlier, text))
+        ? fieldError(`${field}.${index}`, 'duplicate', 'Each one must be different.')
+        : null);
+    return problem ? [problem] : [];
+  });
+}
+
+/** A finite number of at most `max` in absolute value, and not below `min`. */
+function numberError(field: string, value: unknown, max: number, min = -max): FieldError | null {
+  if (typeof value !== 'number' || !Number.isFinite(value)) return fieldError(field, 'required', 'A number is required.');
+  return value < min || value > max ? fieldError(field, 'out_of_range', `The number must be from ${min} to ${max}.`, { min, max }) : null;
+}
+
+/** The fields of each type (#100); a field of another type must stay empty. */
+const typeFields: Record<QuestionType, readonly (keyof QuestionInput)[]> = {
+  choice: ['choices'],
+  true_false: ['isTrue'],
+  numeric: ['numeric'],
+  short_answer: ['acceptedAnswers'],
+  fill_blank: ['acceptedAnswers'],
+  ordering: ['items'],
+  matching: ['pairs'],
+};
+const allTypeFields = ['choices', 'isTrue', 'numeric', 'acceptedAnswers', 'items', 'pairs'] as const;
+
+function isSet(input: QuestionInput, field: (typeof allTypeFields)[number]) {
+  const value = input[field];
+  return Array.isArray(value) ? value.length > 0 : value !== undefined && value !== null;
+}
+
+/** The field errors of a question's type-specific content (#100). */
+function contentErrors(input: QuestionInput, type: QuestionType): FieldError[] {
+  const limits = questionLimits;
+  switch (type) {
+    case 'choice': {
+      const choices = input.choices ?? [];
+      const errors = errorsOf(countError('choices', choices.length, limits.choices, 'answers'));
+      errors.push(...listErrors('choices', choices.map((choice) => choice.text), limits.choiceText.max, 'The answer'));
+      if (choices.length >= limits.choices.min && !choices.some((choice) => choice.isCorrect)) {
+        errors.push(fieldError('choices', 'correct_choice_required', 'Mark at least one answer as correct.'));
+      }
+      return errors;
+    }
+    case 'true_false':
+      return typeof input.isTrue === 'boolean' ? [] : [fieldError('isTrue', 'required', 'Say whether the statement is true or false.')];
+    case 'numeric': {
+      const numeric = input.numeric;
+      if (!numeric) return [fieldError('numeric.answer', 'required', 'The answer is required.')];
+      return errorsOf(
+        numberError('numeric.answer', numeric.answer, limits.numeric.max),
+        numberError('numeric.tolerance', numeric.tolerance, limits.numeric.max, 0),
+        optionalTextError('numeric.unit', numeric.unit, limits.unit.max, 'The unit'),
+      );
+    }
+    case 'short_answer':
+    case 'fill_blank': {
+      const answers = input.acceptedAnswers ?? [];
+      const errors = errorsOf(countError('acceptedAnswers', answers.length, limits.acceptedAnswers, 'accepted answers'));
+      errors.push(...listErrors('acceptedAnswers', answers, limits.choiceText.max, 'The accepted answer'));
+      if (type === 'fill_blank' && (input.prompt.match(BLANK_MARKER) ?? []).length !== 1) {
+        errors.push(fieldError('prompt', 'invalid_format', 'A Fill in the blank question has exactly one blank: ___.'));
+      }
+      return errors;
+    }
+    case 'ordering': {
+      const items = input.items ?? [];
+      return [...errorsOf(countError('items', items.length, limits.items, 'items')), ...listErrors('items', items, limits.choiceText.max, 'The item')];
+    }
+    case 'matching': {
+      const pairs = input.pairs ?? [];
+      const sideErrors = (side: 'left' | 'right') => listErrors('pairs', pairs.map((pair) => pair[side]), limits.choiceText.max, 'The item')
+        .map((error) => ({ ...error, field: `${error.field}.${side}` }));
+      return [...errorsOf(countError('pairs', pairs.length, limits.pairs, 'pairs')), ...sideErrors('left'), ...sideErrors('right')];
+    }
+  }
+}
+
 /**
- * The field errors of a question (#15): a prompt, 2 to 4 choices with
- * distinct texts (ignoring case), at least one correct, an optional credit and
- * review note. Each choice's errors name `choices.<index>`.
+ * The field errors of a question (#15, #100): a prompt, a type members may
+ * write, the content of that type and nothing of another, an optional credit
+ * and review note. A list item's errors name `<field>.<index>`.
  */
 export function questionErrors(input: QuestionInput): FieldError[] {
-  const { choices, choiceText } = questionLimits;
+  const type = input.type ?? 'choice';
   const errors = errorsOf(
     textError('prompt', input.prompt, questionLimits.prompt.max, 'The question'),
-    input.choices.length < choices.min
-      ? fieldError('choices', 'too_few', `A question needs at least ${choices.min} answers.`, { min: choices.min })
-      : input.choices.length > choices.max
-        ? fieldError('choices', 'too_many', `A question has at most ${choices.max} answers.`, { max: choices.max })
-        : null,
+    AVAILABLE_QUESTION_TYPES.includes(type) ? null : fieldError('type', 'not_allowed', 'This question type is not available yet.'),
   );
-  input.choices.forEach((choice, index) => {
-    const field = `choices.${index}`;
-    const problem = textError(field, choice.text, choiceText.max, 'The answer')
-      ?? (input.choices.slice(0, index).some((earlier) => earlier.text.trim() && sameText(earlier.text, choice.text))
-        ? fieldError(field, 'duplicate', 'Each answer must be different.')
-        : null);
-    if (problem) errors.push(problem);
-  });
-  if (input.choices.length >= choices.min && !input.choices.some((choice) => choice.isCorrect)) {
-    errors.push(fieldError('choices', 'correct_choice_required', 'Mark at least one answer as correct.'));
+  errors.push(...contentErrors(input, type));
+  for (const field of allTypeFields) {
+    if (!typeFields[type].includes(field) && isSet(input, field)) errors.push(fieldError(field, 'not_allowed', 'This question type does not use it.'));
   }
   return errors.concat(errorsOf(
     input.authorCredit === null ? null : optionalTextError('authorCredit', input.authorCredit, questionLimits.authorCredit.max, 'The credit'),
     input.reviewNote === undefined ? null : optionalTextError('reviewNote', input.reviewNote, questionLimits.reviewNote.max, 'The review note'),
   ));
+}
+
+/** The answer field each type reads (#100). */
+const answerFields: Record<QuestionType, keyof PlayerAnswer> = {
+  choice: 'choiceIds',
+  true_false: 'choiceIds',
+  numeric: 'number',
+  short_answer: 'text',
+  fill_blank: 'text',
+  ordering: 'order',
+  matching: 'pairs',
+};
+
+/**
+ * What is wrong with a player's answer to `question` (#100), as a field error
+ * on the answer's own field: a field of another type, a choice, item or pair
+ * the question does not have, or one given twice. With `required` (ranked
+ * runs), an empty answer is wrong too; otherwise it simply scores nothing.
+ */
+export function playerAnswerError(question: GradableQuestion, answer: PlayerAnswer, required: boolean): FieldError | null {
+  const own = answerFields[question.type];
+  const other = (Object.keys(answer) as (keyof PlayerAnswer)[]).find((field) => field !== own && answer[field] !== undefined);
+  if (other) return fieldError(other, 'not_allowed', 'This question type does not use it.');
+  const ids = (list: readonly string[] | undefined) => (list ?? []).map((id) => id.toLowerCase());
+  const has = (choices: readonly { id: string }[], id: string) => choices.some((choice) => choice.id === id);
+  const duplicate = (list: readonly string[]) => new Set(list).size !== list.length;
+  switch (own) {
+    case 'choiceIds': {
+      const chosen = ids(answer.choiceIds);
+      if (required && !chosen.length) return fieldError(own, 'too_few', 'Choose at least one answer.', { min: 1 });
+      if (duplicate(chosen)) return fieldError(own, 'duplicate', 'Each answer is chosen once.');
+      return chosen.every((id) => has(question.choices, id)) ? null : fieldError(own, 'not_allowed', 'An answer does not belong to the question.');
+    }
+    case 'number':
+      return required && answer.number === undefined ? fieldError(own, 'required', 'Type a number.') : null;
+    case 'text': {
+      const text = answer.text ?? '';
+      if (required && !text.trim()) return fieldError(own, 'required', 'Type an answer.');
+      return codePoints(text.trim()) > questionLimits.choiceText.max
+        ? fieldError(own, 'too_long', `An answer has at most ${questionLimits.choiceText.max} characters.`, { max: questionLimits.choiceText.max })
+        : null;
+    }
+    case 'order': {
+      const order = ids(answer.order);
+      if (!order.length) return required ? fieldError(own, 'too_few', 'Put every item in order.', { min: question.choices.length }) : null;
+      if (duplicate(order)) return fieldError(own, 'duplicate', 'Each item is placed once.');
+      return order.length === question.choices.length && order.every((id) => has(question.choices, id))
+        ? null
+        : fieldError(own, 'not_allowed', 'The order must hold every item of the question.');
+    }
+    case 'pairs': {
+      const pairs = (answer.pairs ?? []).map((pair) => ({ left: pair.leftId.toLowerCase(), right: pair.rightId.toLowerCase() }));
+      if (required && pairs.length < question.choices.length) return fieldError(own, 'too_few', 'Match every item.', { min: question.choices.length });
+      if (duplicate(pairs.map((pair) => pair.left)) || duplicate(pairs.map((pair) => pair.right))) return fieldError(own, 'duplicate', 'Each item is matched once.');
+      return pairs.every((pair) => has(question.choices, pair.left) && has(question.matches, pair.right))
+        ? null
+        : fieldError(own, 'not_allowed', 'A pair does not belong to the question.');
+    }
+  }
 }
 
 /** Non-blocking notices for a question (API-2): a prompt longer than 15 words. */

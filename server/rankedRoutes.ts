@@ -1,4 +1,5 @@
 import type { FastifyRequest } from 'fastify';
+import type { PlayerAnswer } from '../src/lib/questionTypes.js';
 import { publicRankedBoard, RankedService, rankedCategories, setRankedCategories } from './ranked.js';
 import type { RouteDefinition } from './routes.js';
 import * as S from './schemas.js';
@@ -61,8 +62,8 @@ export const rankedRoutes: readonly RouteDefinition[] = [
     description: 'Only the question being shown (`409 question_not_current`). The reply says whether the answer came in time, never whether it was right. The last answer finishes the run, and only then does `run.totals` appear.',
     schema: { params: S.RankedRunIdParams, body: S.RankedAnswerBody, response: { 200: S.RankedAnswerResult } },
     handler: (context, request) => {
-      const { position, choiceIds } = request.body as { position: number; choiceIds: string[] };
-      const result = service(context, request).answer(idOf(request), position, choiceIds);
+      const { position, ...given } = request.body as { position: number } & PlayerAnswer;
+      const result = service(context, request).answer(idOf(request), position, given);
       request.audit = { targetType: 'ranked_run', targetId: result.run.id, details: { position, late: result.late, status: result.run.status } };
       return result;
     },
