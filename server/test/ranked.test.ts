@@ -3,7 +3,7 @@ import { after, before, describe, it } from 'node:test';
 import type { FastifyInstance } from 'fastify';
 import { buildApp } from '../app.js';
 import { withDataWrite } from '../dataWrite.js';
-import { RankedService } from '../ranked.js';
+import { abandonedRuns, closeAbandonedRuns, RankedService, startAbandonedRunCloser } from '../ranked.js';
 import { insertCategory } from '../repository/categories.js';
 import { getMember, setLeaderboardOptIn, toSession, updateMember } from '../repository/members.js';
 import { insertQuestion, type Question } from '../repository/questions.js';
@@ -260,6 +260,128 @@ describe('ranked timing and scoring (#66)', () => {
     await withDataWrite(context.operations, () => context.db.connection.prepare('DELETE FROM members WHERE id = ?').run(id));
     assert.equal((context.db.connection.prepare('SELECT count(*) AS count FROM ranked_runs WHERE member_id = ?').get(id) as { count: number }).count, 0);
     assert.equal((context.db.connection.prepare('SELECT count(*) AS count FROM ranked_answers WHERE run_id NOT IN (SELECT id FROM ranked_runs)').get() as { count: number }).count, 0);
+  });
+});
+
+describe('abandoned ranked runs (#99)', () => {
+  // 3 questions of 20 seconds: each gets 22 seconds with the allowance.
+  const context = testContext(config());
+  const step = 22_000;
+  let questions: Question[];
+  const byPrompt = new Map<string, Question>();
+  before(async () => {
+    ({ questions } = await seedQuiz(context, 3));
+    for (const question of questions) byPrompt.set(question.prompt, question);
+    for (const name of ['a.left', 'a.middle', 'a.back', 'a.job', 'a.busy']) await createMember(context, name);
+  });
+  after(() => context.close());
+
+  const status = (runId: string) => (context.db.connection.prepare('SELECT status FROM ranked_runs WHERE id = ?').get(runId) as { status: string }).status;
+  const closeAt = (now: Date) => withDataWrite(context.operations, () => closeAbandonedRuns(context, now));
+
+  it('closes a run left before its first question once every question\'s time has run out, and counts it', async () => {
+    const { clock, write, service } = clocked(context, 'a.left');
+    const run = await write((ranked) => ranked.start());
+    const started = clock.now.getTime();
+    assert.equal(await closeAt(new Date(started + 3 * step)), 0, 'not before its time has run out');
+    assert.equal(status(run.id), 'active');
+    assert.equal(await closeAt(new Date(started + 3 * step + 1)), 1);
+    assert.equal(status(run.id), 'finished');
+    const view = service.get(run.id);
+    assert.equal(view.totals!.score, 0);
+    assert.equal(view.totals!.countedCount, 3, 'every question expired and counts');
+    assert.equal(service.mine().runs, 1, 'the run counts towards the rating');
+    assert.equal(service.mine().activeRunId, null);
+  });
+
+  it('counts from the last question shown, and keeps what was scored', async () => {
+    const { clock, write, advance, service } = clocked(context, 'a.middle');
+    const run = await write((ranked) => ranked.start());
+    advance(60_000);
+    const { question } = await write((ranked) => ranked.next(run.id));
+    const servedAt = clock.now.getTime();
+    await write((ranked) => ranked.answer(run.id, question!.position, rightOf(byPrompt.get(question!.prompt)!)));
+    // The member left after answering the first question: it and the two after it each get their time.
+    assert.deepEqual(abandonedRuns(context, new Date(servedAt + 3 * step)), []);
+    assert.equal(await closeAt(new Date(servedAt + 3 * step)), 0);
+    assert.equal(await closeAt(new Date(servedAt + 3 * step + 1)), 1);
+    const { totals } = service.get(run.id);
+    assert.equal(totals!.score, 150);
+    assert.equal(totals!.correctCount, 1);
+    assert.equal(totals!.countedCount, 3);
+  });
+
+  it('leaves a run in progress alone, and a member back after the time ran out finds it finished', async () => {
+    const { write, advance } = clocked(context, 'a.back');
+    const run = await write((ranked) => ranked.start());
+    let shown = await write((ranked) => ranked.next(run.id));
+    advance(10_000);
+    await write((ranked) => ranked.answer(run.id, shown.question!.position, rightOf(byPrompt.get(shown.question!.prompt)!)));
+    // Back within the time: the run carries on.
+    advance(30_000);
+    shown = await write((ranked) => ranked.next(run.id));
+    assert.equal(shown.question!.position, 1);
+    assert.equal(shown.run.status, 'active');
+    // Gone for longer than the questions left would take: the next step finds the run finished.
+    advance(2 * step + 1);
+    const back = await write((ranked) => ranked.next(run.id));
+    assert.equal(back.question, null);
+    assert.equal(back.run.status, 'finished');
+    assert.equal(back.run.totals!.correctCount, 1);
+  });
+
+  it('runs as a background job that waits for a restore, writing only when there is a run to close (BAK-8)', async () => {
+    const { clock, write } = clocked(context, 'a.job');
+    const run = await write((ranked) => ranked.start());
+    // The job's first look, at startup, comes before the run's time has run out.
+    const later = { now: clock.now };
+    const logged: string[] = [];
+    const log = { info: (_details: object, message: string) => { logged.push(message); }, error: (_details: object, message: string) => { logged.push(message); } };
+    const job = startAbandonedRunCloser(context, log, () => later.now);
+    try {
+      await new Promise((resolve) => setImmediate(resolve));
+      assert.equal(status(run.id), 'active');
+      later.now = new Date(clock.now.getTime() + 3 * step + 1);
+      await context.operations.begin('restore');
+      try {
+        assert.equal(await job.runOnce(), 0, 'nothing during a restore');
+        assert.equal(status(run.id), 'active');
+      } finally {
+        context.operations.end('idle');
+      }
+      context.operations.fail(null);
+      try {
+        assert.equal(await job.runOnce(), 0, 'nothing after a failed restore');
+      } finally {
+        context.operations.end('idle');
+      }
+      assert.equal(await job.runOnce(), 1);
+      assert.equal(status(run.id), 'finished');
+      assert.deepEqual(logged, ['Closed 1 abandoned ranked run.']);
+      assert.equal(await job.runOnce(), 0, 'nothing left to close');
+    } finally {
+      job.stop();
+    }
+  });
+
+  it('waits for a backup to take its snapshot', async () => {
+    const { clock, write } = clocked(context, 'a.busy');
+    const run = await write((ranked) => ranked.start());
+    const later = { now: clock.now };
+    const job = startAbandonedRunCloser(context, { info: () => undefined, error: () => undefined }, () => later.now);
+    try {
+      await new Promise((resolve) => setImmediate(resolve));
+      later.now = new Date(clock.now.getTime() + 3 * step + 1);
+      await context.operations.begin('backup');
+      const pending = job.runOnce();
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      assert.equal(status(run.id), 'active', 'no write while the backup runs');
+      context.operations.end('idle');
+      assert.equal(await pending, 1);
+      assert.equal(status(run.id), 'finished');
+    } finally {
+      job.stop();
+    }
   });
 });
 

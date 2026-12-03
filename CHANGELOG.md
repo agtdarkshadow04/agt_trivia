@@ -71,6 +71,13 @@ All notable changes to AGT Galactic Trivia are documented in this file. The form
   `400 validation_failed` (`attemptToken` `required`). Send the `attempt.token` of the quiz
   `GET /api/categories/{id}/quiz` drew; it has been deprecated since 2.1.0. The player UI has always sent it (#95).
 
+### Fixed
+
+- A ranked run its member left partway no longer stays active for ever, out of the rating. Once the time of the
+  question last shown and of every question after it has run out, the server finishes the run: the questions not
+  answered score 0 and the run counts. A background job checks every minute, waiting for a backup and pausing during a
+  restore (BAK-8) (#99).
+
 ### Security
 
 - **Breaking:** practice answers are checked on the server. `GET /api/categories/{id}/quiz` no longer sends

@@ -2,9 +2,11 @@ import type { MemberSession } from '../src/lib/api.js';
 import { isUuidV4 } from '../src/lib/api.js';
 import { fieldError, type FieldError } from '../src/lib/errors.js';
 import { isCorrectSelection, shuffle } from '../src/lib/quiz.js';
-import { answerPoints, drawSpread, isLate, RANKED_SCORING, streakBonuses } from '../src/lib/ranked.js';
+import { answerPoints, drawSpread, isLate, RANKED_SCORING, runTimeUp, streakBonuses } from '../src/lib/ranked.js';
 import { settingValues, type AppContext } from './context.js';
-import { HttpError } from './http.js';
+import { withDataWrite } from './dataWrite.js';
+import type { Database } from './db.js';
+import { HttpError, MaintenanceError } from './http.js';
 import { getQuestion } from './repository/questions.js';
 import * as repo from './repository/ranked.js';
 import { readSettings } from './repository/settings.js';
@@ -16,7 +18,9 @@ import { readSettings } from './repository/settings.js';
  * the time from its own clock, and grades the answers. No response ever says
  * whether an answer was right or what the correct one is; a run's totals are
  * shown only once it has ended. A member's rating is the mean score of their
- * latest `ranked.ratingRuns` ended runs, forfeited ones included.
+ * latest `ranked.ratingRuns` ended runs, forfeited ones included. A run its
+ * member left is closed once its time has run out (#99), so leaving never
+ * keeps a rating.
  */
 
 /** How many of a member's ended runs `GET /api/member/ranked/me` lists. */
@@ -108,6 +112,91 @@ export function publicRankedBoard(context: AppContext) {
   };
 }
 
+/**
+ * Ends a run: every question not closed yet expires, the streak bonus is
+ * added, and the totals are stored. A run ended before its last question is
+ * forfeited, and counts like any other.
+ */
+function endRun(db: Database, run: repo.Run, status: 'finished' | 'forfeited', now: Date) {
+  for (const answer of repo.runAnswers(db, run.id)) {
+    if (answer.status === 'pending' || answer.status === 'served') repo.closeAnswer(db, run.id, answer.position, { status: 'expired' }, now);
+  }
+  const answers = repo.runAnswers(db, run.id);
+  const bonuses = streakBonuses(answers.map((answer) => (answer.status === 'left_out' ? null : answer.status === 'answered' && answer.correct)));
+  const points = answers.map((answer, index) => ({ position: answer.position, points: answer.points + (answer.correct ? bonuses[index] : 0) }));
+  const answered = answers.filter((answer) => answer.status === 'answered');
+  repo.endRun(db, run.id, status, {
+    score: points.reduce((sum, entry) => sum + entry.points, 0),
+    correctCount: answers.filter((answer) => answer.correct).length,
+    countedCount: answers.filter((answer) => answer.status !== 'left_out').length,
+    answerMsTotal: answered.reduce((sum, answer) => sum + (Date.parse(answer.answeredAt!) - Date.parse(answer.servedAt!)), 0),
+    answeredCount: answered.length,
+    points,
+  }, now);
+}
+
+/** Whether `run`'s time has run out at `now` (#99): see `runTimeUp()`. */
+function timeIsUp(db: Database, run: repo.Run, now: Date) {
+  const shown = repo.runAnswers(db, run.id).filter((answer) => answer.servedAt !== null);
+  const last = shown.length ? shown[shown.length - 1] : null;
+  return now.getTime() > runTimeUp(run, last && { position: last.position, servedAt: last.servedAt! });
+}
+
+/** The active runs whose time has run out at `now`: their members left (#99). Reads only. */
+export function abandonedRuns(context: AppContext, now = new Date()) {
+  return repo.activeRuns(context.db).filter((run) => timeIsUp(context.db, run, now));
+}
+
+/**
+ * Closes every abandoned run as finished (#99): its unanswered questions
+ * expire and it counts towards its member's rating like any other. A data
+ * write (BAK-8); returns how many runs it closed.
+ */
+export function closeAbandonedRuns(context: AppContext, now = new Date()) {
+  const runs = abandonedRuns(context, now);
+  for (const run of runs) endRun(context.db, run, 'finished', now);
+  return runs.length;
+}
+
+/** How often the server looks for abandoned runs. */
+export const ABANDONED_RUN_CHECK_MS = 60_000;
+
+/**
+ * The background job that closes abandoned runs (#99), now and every
+ * `ABANDONED_RUN_CHECK_MS`. It reads first and takes a data write only when
+ * there is something to close, so it waits while a backup takes its snapshot
+ * and skips a run during a restore or after a failed one (BAK-8), like log
+ * retention (LOG-15). `runOnce()` is for tests.
+ */
+export function startAbandonedRunCloser(
+  context: AppContext,
+  log: { info(details: object, message: string): void; error(details: object, message: string): void },
+  now: () => Date = () => new Date(),
+) {
+  let running = false;
+  const runOnce = async () => {
+    if (running || context.operations.inMaintenance) return 0;
+    running = true;
+    const end = context.operations.enterActivity();
+    try {
+      if (!abandonedRuns(context, now()).length) return 0;
+      const closed = await withDataWrite(context.operations, () => closeAbandonedRuns(context, now()));
+      if (closed) log.info({ source: 'ranked', closed }, `Closed ${closed} abandoned ranked ${closed === 1 ? 'run' : 'runs'}.`);
+      return closed;
+    } catch (error) {
+      if (!(error instanceof MaintenanceError)) log.error({ source: 'ranked', err: error }, 'Closing abandoned ranked runs failed.');
+      return 0;
+    } finally {
+      end();
+      running = false;
+    }
+  };
+  void runOnce();
+  const timer = setInterval(() => void runOnce(), ABANDONED_RUN_CHECK_MS);
+  timer.unref();
+  return { stop: () => clearInterval(timer), runOnce };
+}
+
 export class RankedService {
   constructor(
     private readonly context: AppContext,
@@ -166,28 +255,8 @@ export class RankedService {
     };
   }
 
-  /**
-   * Ends a run: every question not closed yet expires, the streak bonus is
-   * added, and the totals are stored. A run ended before its last question is
-   * forfeited, and counts like any other.
-   */
   private end(run: repo.Run, status: 'finished' | 'forfeited') {
-    const now = this.now();
-    for (const answer of repo.runAnswers(this.db, run.id)) {
-      if (answer.status === 'pending' || answer.status === 'served') repo.closeAnswer(this.db, run.id, answer.position, { status: 'expired' }, now);
-    }
-    const answers = repo.runAnswers(this.db, run.id);
-    const bonuses = streakBonuses(answers.map((answer) => (answer.status === 'left_out' ? null : answer.status === 'answered' && answer.correct)));
-    const points = answers.map((answer, index) => ({ position: answer.position, points: answer.points + (answer.correct ? bonuses[index] : 0) }));
-    const answered = answers.filter((answer) => answer.status === 'answered');
-    repo.endRun(this.db, run.id, status, {
-      score: points.reduce((sum, entry) => sum + entry.points, 0),
-      correctCount: answers.filter((answer) => answer.correct).length,
-      countedCount: answers.filter((answer) => answer.status !== 'left_out').length,
-      answerMsTotal: answered.reduce((sum, answer) => sum + (Date.parse(answer.answeredAt!) - Date.parse(answer.servedAt!)), 0),
-      answeredCount: answered.length,
-      points,
-    }, now);
+    endRun(this.db, run, status, this.now());
   }
 
   /**
@@ -228,6 +297,11 @@ export class RankedService {
   next(runId: string): { run: RankedRunView; question: RankedQuestionView | null } {
     const settings = requireOpen(this.context);
     const run = this.activeOwnRun(runId);
+    // #99: a member back after the run's time ran out finds it finished, as the background job would have left it.
+    if (timeIsUp(this.db, run, this.now())) {
+      this.end(run, 'finished');
+      return { run: this.view(repo.getRun(this.db, run.id)!, settings['ranked.ratingRuns']), question: null };
+    }
     const limitMs = run.secondsPerQuestion * 1000;
     for (const answer of repo.runAnswers(this.db, run.id)) {
       if (answer.status !== 'pending' && answer.status !== 'served') continue;

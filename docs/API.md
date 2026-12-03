@@ -76,7 +76,10 @@ random order, leaving out those the member was shown within `ranked.cooldownDays
 `POST …/next` shows the current question with its `deadline` (`ranked.secondsPerQuestion` from when the server first
 showed it; asking again shows it again with the same deadline). `POST …/answers` takes the first answer to the
 question being shown (`409 question_not_current` for any other). An answer more than 2 seconds after the deadline is
-`late` and scores nothing; unanswered questions expire. **No response says whether an answer was right or what the
+`late` and scores nothing; unanswered questions expire. A run whose time has run out (from the question last shown,
+or from the start, every remaining question's `ranked.secondsPerQuestion` plus the 2 seconds) is finished by the
+server: a background job closes it within a minute, and `POST …/next` answers it with `question: null` and the
+totals (#99). **No response says whether an answer was right or what the
 correct one is**, and `totals` appear only once the run has ended. A question unapproved or deleted during the run is
 left out of its score.
 

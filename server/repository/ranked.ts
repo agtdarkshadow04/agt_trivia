@@ -115,6 +115,11 @@ export function activeRun(db: Database, memberId: string): Run | null {
   return row ? toRun(row) : null;
 }
 
+/** Every member's active run (#99), oldest first. */
+export function activeRuns(db: Database): Run[] {
+  return (db.connection.prepare("SELECT * FROM ranked_runs WHERE status = 'active' ORDER BY started_at, id").all() as RunRow[]).map(toRun);
+}
+
 export function runAnswers(db: Database, runId: string): RunAnswer[] {
   return (db.connection.prepare('SELECT * FROM ranked_answers WHERE run_id = ? ORDER BY position').all(runId) as AnswerRow[]).map(toAnswer);
 }
