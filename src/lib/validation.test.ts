@@ -4,7 +4,7 @@ import { isUuidV4, roleAtLeast } from './api.js';
 import {
   adminUsernameError, categoryErrors, displayNameError, memberUsernameError, normalizeMemberUsername, confirmationError, errorsOf, newPasswordError, normalizeCategory, normalizeQuestion,
   questionErrors, questionNotices, quizLengthsError, requiredError, type CategoryInput, type QuestionInput,
-  normalizeReport, reportInputErrors, resolutionNoteError, moveTargetError, playerAnswerError,
+  normalizeReport, reportInputErrors, resolutionNoteError, moveTargetError, playerAnswerError, isWebUrl,
 } from './validation.js';
 import type { GradableQuestion } from './grading.js';
 import { AVAILABLE_QUESTION_TYPES, QUESTION_TYPES } from './questionTypes.js';
@@ -96,7 +96,7 @@ describe('category and question validators (#15, FE-6)', () => {
   it('normalizes a question: trims texts, an empty credit is null, no review note is empty', () => {
     assert.deepEqual(normalizeQuestion({ prompt: ' Why? ', choices: [{ text: ' A ', isCorrect: true }], authorCredit: '  ' }), {
       prompt: 'Why?', type: 'choice', choices: [{ text: 'A', isCorrect: true }], isTrue: null, numeric: null, acceptedAnswers: [], items: [], pairs: [],
-      authorCredit: null, reviewNote: '',
+      authorCredit: null, reviewNote: '', explanation: '', sourceUrl: '',
     });
   });
 
@@ -118,10 +118,34 @@ describe('category and question validators (#15, FE-6)', () => {
   });
 
   it('notices a prompt longer than 15 words without refusing it (API-2)', () => {
-    assert.deepEqual(questionNotices({ prompt: Array(15).fill('word').join(' ') }), []);
+    const explained = { explanation: 'Because.' };
+    assert.deepEqual(questionNotices({ prompt: Array(15).fill('word').join(' '), ...explained }), []);
     const long = Array(16).fill('word').join('  ');
-    assert.deepEqual(questionNotices({ prompt: long }).map((notice) => [notice.field, notice.code, notice.params]), [['prompt', 'too_many_words', { max: 15, count: 16 }]]);
+    assert.deepEqual(questionNotices({ prompt: long, ...explained }).map((notice) => [notice.field, notice.code, notice.params]), [['prompt', 'too_many_words', { max: 15, count: 16 }]]);
     assert.deepEqual(questionErrors({ ...question, prompt: long }), []);
+  });
+
+  it('accepts an explanation of up to 1000 characters and an http: or https: source link (#106, SEC-13)', () => {
+    assert.deepEqual(questionErrors({ ...question, explanation: 'é'.repeat(1000), sourceUrl: ' https://example.org/a?b=c ' }), []);
+    assert.deepEqual(questionErrors({ ...question, explanation: '   ', sourceUrl: '' }), [], 'both are optional');
+    assert.deepEqual(codes(questionErrors({ ...question, explanation: 'x'.repeat(1001) })), ['explanation:too_long']);
+    for (const url of ['javascript:alert(1)', 'data:text/html,hi', 'ftp://example.org/', '/relative', 'example.org', 'https://']) {
+      assert.deepEqual(codes(questionErrors({ ...question, sourceUrl: url })), ['sourceUrl:invalid_url'], url);
+    }
+    assert.deepEqual(codes(questionErrors({ ...question, sourceUrl: `https://example.org/${'a'.repeat(500)}` })), ['sourceUrl:too_long']);
+    assert.equal(isWebUrl('HTTP://Example.org'), true);
+  });
+
+  it('stores the explanation exactly as written (SEC-12), only spaces as none, and the link trimmed (#106)', () => {
+    const written = '  **Jupiter** is the largest.\n\n- It has 95 moons  \n';
+    assert.equal(normalizeQuestion({ ...question, explanation: written }).explanation, written);
+    assert.equal(normalizeQuestion({ ...question, explanation: ' \n ' }).explanation, '');
+    assert.equal(normalizeQuestion({ ...question, sourceUrl: ' https://example.org ' }).sourceUrl, 'https://example.org');
+  });
+
+  it('notices a question without an explanation: optional, but encouraged (#106)', () => {
+    assert.deepEqual(questionNotices({ prompt: 'Why?' }).map((notice) => [notice.field, notice.code]), [['explanation', 'recommended']]);
+    assert.deepEqual(questionNotices({ prompt: 'Why?', explanation: '  ' }).map((notice) => notice.code), ['recommended']);
   });
 });
 
@@ -259,7 +283,7 @@ describe('question types (#100)', () => {
       ...base, type: 'matching', numeric: { answer: 1, tolerance: 0, unit: ' kg ' }, acceptedAnswers: [' a '], items: [' i '], pairs: [{ left: ' L ', right: ' R ' }],
     }), {
       prompt: 'Is it?', type: 'matching', choices: [], isTrue: null, numeric: { answer: 1, tolerance: 0, unit: 'kg' }, acceptedAnswers: ['a'], items: ['i'],
-      pairs: [{ left: 'L', right: 'R' }], authorCredit: null, reviewNote: '',
+      pairs: [{ left: 'L', right: 'R' }], authorCredit: null, reviewNote: '', explanation: '', sourceUrl: '',
     });
   });
 });

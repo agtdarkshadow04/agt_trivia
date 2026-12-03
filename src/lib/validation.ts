@@ -111,6 +111,9 @@ export const questionLimits = {
   unit: { max: 20 },
   authorCredit: { max: 64 },
   reviewNote: { max: 1000 },
+  /** #106: the optional explanation (Markdown, SEC-12) and its source link (SEC-13). */
+  explanation: { max: 1000 },
+  sourceUrl: { max: 500 },
   /** Prompts longer than this get a notice, not an error (the sheet's "10–15 words" guideline, API-2). */
   promptWords: 15,
 } as const;
@@ -146,6 +149,10 @@ export interface QuestionInput {
   /** The "Submitted by" credit; empty or null for none. */
   authorCredit: string | null;
   reviewNote?: string;
+  /** #106: Markdown shown after the answer is checked; empty or left out for none. */
+  explanation?: string;
+  /** #106: an `http:` or `https:` link to where the explanation comes from; empty or left out for none. */
+  sourceUrl?: string;
 }
 
 /** A question as stored: every field set. */
@@ -153,6 +160,8 @@ export interface NormalizedQuestion extends QuestionContentFields {
   prompt: string;
   authorCredit: string | null;
   reviewNote: string;
+  explanation: string;
+  sourceUrl: string;
 }
 
 /** The Fill in the blank marker (#102): three or more underscores. */
@@ -220,7 +229,34 @@ export function normalizeQuestion(input: QuestionInput): NormalizedQuestion {
     pairs: (input.pairs ?? []).map((pair) => ({ left: pair.left.trim(), right: pair.right.trim() })),
     authorCredit: credit || null,
     reviewNote: (input.reviewNote ?? '').trim(),
+    // SEC-12: Markdown is stored exactly as written; only an explanation of nothing but spaces is none.
+    explanation: input.explanation?.trim() ? input.explanation : '',
+    sourceUrl: (input.sourceUrl ?? '').trim(),
   };
+}
+
+/** Whether `value` is an absolute `http:` or `https:` URL (SEC-13). */
+export function isWebUrl(value: string) {
+  try {
+    const url = new URL(value);
+    return (url.protocol === 'http:' || url.protocol === 'https:') && Boolean(url.hostname);
+  } catch {
+    return false;
+  }
+}
+
+/** #106: an explanation of at most 1000 characters, and a source link only `http:` or `https:` (SEC-13), at most 500. */
+function explanationErrors(input: Pick<QuestionInput, 'explanation' | 'sourceUrl'>): (FieldError | null)[] {
+  const explanation = input.explanation ?? '';
+  const sourceUrl = (input.sourceUrl ?? '').trim();
+  const { max } = questionLimits.explanation;
+  return [
+    explanation.trim() && codePoints(explanation) > max ? fieldError('explanation', 'too_long', `The explanation must be at most ${max} characters.`, { max }) : null,
+    !sourceUrl ? null
+      : codePoints(sourceUrl) > questionLimits.sourceUrl.max
+        ? fieldError('sourceUrl', 'too_long', `The source link must be at most ${questionLimits.sourceUrl.max} characters.`, { max: questionLimits.sourceUrl.max })
+        : isWebUrl(sourceUrl) ? null : fieldError('sourceUrl', 'invalid_url', 'The source link must start with http:// or https://.'),
+  ];
 }
 
 /** The number of `items` must be from `min` to `max`. */
@@ -340,6 +376,7 @@ export function questionErrors(input: QuestionInput): FieldError[] {
   return errors.concat(errorsOf(
     input.authorCredit === null ? null : optionalTextError('authorCredit', input.authorCredit, questionLimits.authorCredit.max, 'The credit'),
     input.reviewNote === undefined ? null : optionalTextError('reviewNote', input.reviewNote, questionLimits.reviewNote.max, 'The review note'),
+    ...explanationErrors(input),
   ));
 }
 
@@ -402,12 +439,15 @@ export function playerAnswerError(question: GradableQuestion, answer: PlayerAnsw
   }
 }
 
-/** Non-blocking notices for a question (API-2): a prompt longer than 15 words. */
-export function questionNotices(input: Pick<QuestionInput, 'prompt'>): FieldError[] {
+/** Non-blocking notices for a question (API-2): a prompt longer than 15 words, and no explanation (#106: optional, but encouraged). */
+export function questionNotices(input: Pick<QuestionInput, 'prompt' | 'explanation'>): FieldError[] {
   const words = input.prompt.trim().split(/\s+/).filter(Boolean).length;
-  return words > questionLimits.promptWords
-    ? [fieldError('prompt', 'too_many_words', `Questions read best with at most ${questionLimits.promptWords} words; this one has ${words}.`, { max: questionLimits.promptWords, count: words })]
-    : [];
+  return errorsOf(
+    words > questionLimits.promptWords
+      ? fieldError('prompt', 'too_many_words', `Questions read best with at most ${questionLimits.promptWords} words; this one has ${words}.`, { max: questionLimits.promptWords, count: words })
+      : null,
+    input.explanation?.trim() ? null : fieldError('explanation', 'recommended', 'An explanation is optional, but players learn more from one.'),
+  );
 }
 
 /** A Moderator's reason for rejecting a question (#19): required, at most 1000 characters. */

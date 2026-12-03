@@ -17,7 +17,9 @@ const multi: PublicQuestion = {
 const keys: Record<string, string[]> = { q1: ['a'], q2: ['c', 'e'] };
 
 /** The fields of the other question types' answer keys, empty (#100). */
-const noKey = { correctOrder: [], correctPairs: [], correctNumber: null, tolerance: null, acceptedAnswers: [] };
+const keyOnly = { correctOrder: [], correctPairs: [], correctNumber: null, tolerance: null, acceptedAnswers: [] };
+/** A check's fields besides the answer key: no explanation (#106). */
+const noKey = { ...keyOnly, explanation: '', sourceUrl: '' };
 
 /** What `POST /api/quiz/check` answers for the current selection. */
 function checkOf(session: QuizSession): AnswerCheck {
@@ -32,7 +34,7 @@ function lock(session: QuizSession) {
   return currentQuestion(session) && answer ? lockAnswer(session, answer, checkOf(session)) : session;
 }
 /** The review fields of a choice question (#101). */
-const choiceReview = { type: 'choice', number: null, correctNumber: null, unit: '', text: null, accepted: [], order: [], correctOrder: [], pairs: [], correctPairs: [] };
+const choiceReview = { type: 'choice', number: null, correctNumber: null, unit: '', text: null, accepted: [], order: [], correctOrder: [], pairs: [], correctPairs: [], explanation: '', sourceUrl: '' };
 const outcome = (session: QuizSession) => lastAnswer(session)?.outcome;
 
 describe('answer shortcuts (#68)', () => {
@@ -148,8 +150,8 @@ describe('the answers a member result sends (#21)', () => {
     session = nextQuestion(lock(session));
     session = lock(choose(choose(session, 'e'), 'c'));
     assert.deepEqual(session.answers, [
-      { questionId: 'q1', answer: { choiceIds: ['b'] }, outcome: 'wrong', key: { ...noKey, correctChoiceIds: ['a'] } },
-      { questionId: 'q2', answer: { choiceIds: ['e', 'c'] }, outcome: 'correct', key: { ...noKey, correctChoiceIds: ['c', 'e'] } },
+      { questionId: 'q1', answer: { choiceIds: ['b'] }, outcome: 'wrong', key: { ...keyOnly, correctChoiceIds: ['a'] }, explanation: '', sourceUrl: '' },
+      { questionId: 'q2', answer: { choiceIds: ['e', 'c'] }, outcome: 'correct', key: { ...keyOnly, correctChoiceIds: ['c', 'e'] }, explanation: '', sourceUrl: '' },
     ]);
   });
 });
@@ -183,7 +185,7 @@ describe('answers checked on the server (#98)', () => {
     assert.equal(lockAnswer(chosen, { choiceIds: ['a'] }, { ...check, questionId: 'q2' }), chosen);
     const locked = lockAnswer(chosen, { choiceIds: ['a'] }, check);
     assert.equal(locked.locked, true);
-    assert.deepEqual(locked.answers[0], { questionId: 'q1', answer: { choiceIds: ['a'] }, outcome: 'correct', key: { ...noKey, correctChoiceIds: ['a'] } });
+    assert.deepEqual(locked.answers[0], { questionId: 'q1', answer: { choiceIds: ['a'] }, outcome: 'correct', key: { ...keyOnly, correctChoiceIds: ['a'] }, explanation: '', sourceUrl: '' });
   });
 
   it('shows the answer key of the check only once the answer is locked', () => {
@@ -242,7 +244,7 @@ describe('True/False and Numeric questions (#101)', () => {
     assert.equal(typeAnswer(session, '11').typed, '10', 'a locked answer stays');
     assert.equal(outcome(session), 'wrong');
     assert.deepEqual(reviewAnswers(session)[0], {
-      questionId: 'num', type: 'numeric', prompt: 'Gravity?', chosen: [], correct: [], number: 10, correctNumber: { answer: 9.8, tolerance: 0.1 }, unit: 'm/s²', text: null, accepted: [], order: [], correctOrder: [], pairs: [], correctPairs: [], outcome: 'wrong',
+      questionId: 'num', type: 'numeric', prompt: 'Gravity?', chosen: [], correct: [], number: 10, correctNumber: { answer: 9.8, tolerance: 0.1 }, unit: 'm/s²', text: null, accepted: [], order: [], correctOrder: [], pairs: [], correctPairs: [], outcome: 'wrong', explanation: '', sourceUrl: '',
     });
     assert.equal(nextQuestion(session).typed, '');
   });
@@ -269,7 +271,7 @@ describe('Short answer and Fill in the blank questions (#102)', () => {
     session = lockAnswer(session, { text: 'Atlantis' }, { ...noKey, questionId: 'fb', correct: false, correctChoiceIds: [], acceptedAnswers: ['Atlas', 'The Atlas'] });
     assert.deepEqual(reviewAnswers(session)[0], {
       questionId: 'fb', type: 'fill_blank', prompt: 'The ___ guides.', chosen: [], correct: [], number: null, correctNumber: null, unit: '',
-      text: 'Atlantis', accepted: ['Atlas', 'The Atlas'], order: [], correctOrder: [], pairs: [], correctPairs: [], outcome: 'wrong',
+      text: 'Atlantis', accepted: ['Atlas', 'The Atlas'], order: [], correctOrder: [], pairs: [], correctPairs: [], outcome: 'wrong', explanation: '', sourceUrl: '',
     });
   });
 });
@@ -311,7 +313,7 @@ describe('Ordering questions (#103)', () => {
     assert.equal(outcome(session), 'wrong');
     assert.deepEqual(reviewAnswers(session)[0], {
       questionId: 'ord', type: 'ordering', prompt: 'Oldest first?', chosen: [], correct: [], number: null, correctNumber: null, unit: '',
-      text: null, accepted: [], order: ['First', 'Third', 'Second'], correctOrder: ['First', 'Second', 'Third'], pairs: [], correctPairs: [], outcome: 'wrong',
+      text: null, accepted: [], order: ['First', 'Third', 'Second'], correctOrder: ['First', 'Second', 'Third'], pairs: [], correctPairs: [], outcome: 'wrong', explanation: '', sourceUrl: '',
     });
   });
 
@@ -365,7 +367,22 @@ describe('Matching questions (#104)', () => {
       text: null, accepted: [], order: [], correctOrder: [],
       pairs: [{ left: 'Gek', right: 'Scholars' }, { left: 'Korvax', right: 'Traders' }, { left: 'Vy’keen', right: 'Warriors' }],
       correctPairs: [{ left: 'Gek', right: 'Traders' }, { left: 'Korvax', right: 'Scholars' }, { left: 'Vy’keen', right: 'Warriors' }],
-      outcome: 'wrong',
+      outcome: 'wrong', explanation: '', sourceUrl: '',
     });
+  });
+});
+
+describe('explanations (#106)', () => {
+  it('keeps the check\'s explanation and source link with the answer and its review, and none for a withdrawn question', () => {
+    let session = choose(startSession([single, multi]), 'a');
+    session = lockAnswer(session, { choiceIds: ['a'] }, { ...noKey, questionId: 'q1', correct: true, correctChoiceIds: ['a'], explanation: 'Jupiter is **the largest**.', sourceUrl: 'https://example.org/jupiter' });
+    assert.equal(lastAnswer(session)?.explanation, 'Jupiter is **the largest**.');
+    assert.equal(lastAnswer(session)?.sourceUrl, 'https://example.org/jupiter');
+    assert.equal('explanation' in (lastAnswer(session)?.key ?? {}), false, 'the answer key holds only the answer');
+    session = nextQuestion(session);
+    session = lockAnswer(choose(session, 'c'), { choiceIds: ['c'] }, 'withdrawn');
+    const [first, second] = reviewAnswers(session);
+    assert.deepEqual([first.explanation, first.sourceUrl], ['Jupiter is **the largest**.', 'https://example.org/jupiter']);
+    assert.deepEqual([second.explanation, second.sourceUrl], ['', '']);
   });
 });
