@@ -278,8 +278,14 @@ export interface RankedRun {
 /** The question a ranked run is showing (#66): never its correct answers. */
 export interface RankedQuestion {
   position: number;
+  /** #100: what the player sees depends on it (#101–#104). */
+  type: QuestionType;
   prompt: string;
   choices: { id: string; text: string }[];
+  /** A Matching question's right-hand items (#104); empty otherwise. */
+  matches: { id: string; text: string }[];
+  /** A Numeric question's unit (#101); empty otherwise. */
+  unit: string;
   multi: boolean;
   servedAt: string;
   deadline: string;

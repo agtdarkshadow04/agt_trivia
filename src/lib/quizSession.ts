@@ -1,4 +1,6 @@
 import type { AnswerCheck, PublicQuestion } from './api.js';
+import { parseNumberInput } from './numberInput.js';
+import type { CorrectAnswer, PlayerAnswer, QuestionType } from './questionTypes.js';
 import { rankFor, scorePercent, type Rank } from './quiz.js';
 
 /**
@@ -14,10 +16,11 @@ export type AnswerOutcome = 'correct' | 'wrong' | 'withdrawn';
 
 export interface LockedAnswer {
   questionId: string;
-  choiceIds: readonly string[];
+  /** What the player answered, in the field of the question's type (#100). */
+  answer: PlayerAnswer;
   outcome: AnswerOutcome;
-  /** From the check; empty for a withdrawn question. */
-  correctChoiceIds: readonly string[];
+  /** The correct answer from the check; null for a withdrawn question. */
+  key: CorrectAnswer | null;
 }
 
 export interface QuizSession {
@@ -25,6 +28,8 @@ export interface QuizSession {
   index: number;
   /** The chosen choice IDs of the current question. */
   selected: readonly string[];
+  /** What the player typed for a Numeric question (#101), as typed. */
+  typed: string;
   /** The answer is locked and its feedback shown. */
   locked: boolean;
   score: number;
@@ -33,7 +38,7 @@ export interface QuizSession {
 }
 
 export function startSession(questions: readonly PublicQuestion[]): QuizSession {
-  return { questions, index: 0, selected: [], locked: false, score: 0, answers: [] };
+  return { questions, index: 0, selected: [], typed: '', locked: false, score: 0, answers: [] };
 }
 
 /** More than one correct choice: players pick every correct answer (checkboxes). */
@@ -95,33 +100,61 @@ export function choose(session: QuizSession, choiceId: string, checked = true): 
   return { ...session, selected: checked ? [...others, choiceId] : others };
 }
 
-/**
- * Locks the chosen answers with the server's check of them (#98), or as
- * `withdrawn` when the server no longer has the question. Nothing happens
- * without a choice, or with a check of another question.
- */
-export function lockAnswer(session: QuizSession, check: AnswerCheck | 'withdrawn'): QuizSession {
+/** Whether a question is answered by choosing (multiple choice, True/False) rather than typing (#101). */
+export function isChoiceType(type: QuestionType) {
+  return type === 'choice' || type === 'true_false';
+}
+
+/** Keeps what the player types for a Numeric question; nothing changes once the answer is locked. */
+export function typeAnswer(session: QuizSession, text: string): QuizSession {
   const question = currentQuestion(session);
-  if (!question || session.locked || !session.selected.length) return session;
+  if (!question || session.locked || isChoiceType(question.type)) return session;
+  return { ...session, typed: text };
+}
+
+/**
+ * The current answer as the server takes it (#100), or null while there is
+ * none to lock: no choice made, or no number typed (`decimal` is the reader's
+ * decimal separator, I18N-5).
+ */
+export function answerOf(session: QuizSession, decimal: string): PlayerAnswer | null {
+  const question = currentQuestion(session);
+  if (!question) return null;
+  if (isChoiceType(question.type)) return session.selected.length ? { choiceIds: [...session.selected] } : null;
+  if (question.type === 'numeric') {
+    const value = parseNumberInput(session.typed, decimal);
+    return value === null ? null : { number: value };
+  }
+  return null;
+}
+
+/**
+ * Locks `answer` with the server's check of it (#98), or as `withdrawn` when
+ * the server no longer has the question. Nothing happens with a check of
+ * another question.
+ */
+export function lockAnswer(session: QuizSession, answer: PlayerAnswer, check: AnswerCheck | 'withdrawn'): QuizSession {
+  const question = currentQuestion(session);
+  if (!question || session.locked) return session;
   if (check !== 'withdrawn' && check.questionId !== question.id) return session;
   const outcome: AnswerOutcome = check === 'withdrawn' ? 'withdrawn' : check.correct ? 'correct' : 'wrong';
+  let key: CorrectAnswer | null = null;
+  if (check !== 'withdrawn') {
+    const { questionId: _id, correct: _correct, ...rest } = check;
+    key = rest;
+  }
   return {
     ...session,
     locked: true,
     score: session.score + (outcome === 'correct' ? 1 : 0),
-    answers: [...session.answers, {
-      questionId: question.id,
-      choiceIds: [...session.selected],
-      outcome,
-      correctChoiceIds: check === 'withdrawn' ? [] : [...check.correctChoiceIds],
-    }],
+    answers: [...session.answers, { questionId: question.id, answer, outcome, key }],
   };
 }
 
 /** Moves on after the feedback: the next question, or the results after the last one. */
 export function nextQuestion(session: QuizSession): QuizSession {
   if (!session.locked) return session;
-  return { ...session, index: session.index + 1, selected: [], locked: false };
+  return { ...session, index: session.index + 1, selected: [], typed: '', locked: false };
 }
 
 /** How a choice is shown once the answer is locked; null before. */
@@ -130,8 +163,8 @@ export type ChoiceState = 'correct-chosen' | 'correct-missed' | 'wrong-chosen' |
 export function choiceState(session: QuizSession, choiceId: string): ChoiceState | null {
   const answer = lastAnswer(session);
   // A withdrawn question has no answer key to show.
-  if (!answer || answer.outcome === 'withdrawn') return null;
-  const correct = answer.correctChoiceIds.includes(choiceId);
+  if (!answer || !answer.key) return null;
+  const correct = answer.key.correctChoiceIds.includes(choiceId);
   const chosen = session.selected.includes(choiceId);
   if (correct) return chosen ? 'correct-chosen' : 'correct-missed';
   return chosen ? 'wrong-chosen' : 'other';
@@ -154,10 +187,15 @@ export function quizResult(session: QuizSession): QuizResult {
 /** One played question as the end-of-quiz review shows it (#44). */
 export interface ReviewItem {
   questionId: string;
+  type: QuestionType;
   prompt: string;
-  /** The chosen and the correct answers' texts, in the order they were shown. */
+  /** The chosen and the correct answers' texts, in the order they were shown (multiple choice and True/False). */
   chosen: string[];
   correct: string[];
+  /** Numeric (#101): the number given, the correct one with its tolerance, and the unit. */
+  number: number | null;
+  correctNumber: { answer: number; tolerance: number } | null;
+  unit: string;
   outcome: AnswerOutcome;
 }
 
@@ -171,11 +209,16 @@ export function reviewAnswers(session: QuizSession): ReviewItem[] {
     const question = session.questions.find((candidate) => candidate.id === answer.questionId);
     if (!question) return [];
     const texts = (ids: readonly string[]) => question.choices.filter((choice) => ids.includes(choice.id)).map((choice) => choice.text);
+    const key = answer.key;
     return [{
       questionId: question.id,
+      type: question.type,
       prompt: question.prompt,
-      chosen: texts(answer.choiceIds),
-      correct: texts(answer.correctChoiceIds),
+      chosen: texts(answer.answer.choiceIds ?? []),
+      correct: texts(key?.correctChoiceIds ?? []),
+      number: answer.answer.number ?? null,
+      correctNumber: key && key.correctNumber !== null ? { answer: key.correctNumber, tolerance: key.tolerance ?? 0 } : null,
+      unit: question.unit,
       outcome: answer.outcome,
     }];
   });

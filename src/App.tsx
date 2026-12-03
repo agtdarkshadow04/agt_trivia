@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import type { CategoryStats, MemberSession, PublicCategory, PublicQuiz, PublicSettings, QuizLength } from './lib/api';
 import { checkAnswer, getMemberSession, getMemberStats, getPublicSettings, getQuestionCounts, getQuiz, listCategories } from './lib/playerApi';
 import { canAuthor } from './lib/questionRules';
-import { choose, currentQuestion, isFinished, isInProgress, lockAnswer, nextQuestion, startSession, type QuizSession } from './lib/quizSession';
+import { answerOf, choose, currentQuestion, isFinished, isInProgress, lockAnswer, nextQuestion, startSession, typeAnswer, type QuizSession } from './lib/quizSession';
 import { categoryParam, findCategory, pageParam, searchForPage, searchWithCategory, type Page } from './lib/routes';
 import { COMMON_TRANSLATIONS, formatTranslation } from './translations';
 import { CategoryList } from './components/CategoryList';
@@ -50,7 +50,7 @@ function LoadState({ message, cause, onRetry }: { message: string; cause?: unkno
  * address as `?category=<shortName>` (FE-4), so it can be shared and Back works.
  */
 export function App() {
-  const { t, number } = useI18n();
+  const { t, number, decimal } = useI18n();
   const [data, setData] = useState<Data>({ status: 'loading' });
   const [search, setSearch] = useState(() => window.location.search);
   const [play, setPlay] = useState<Play>(null);
@@ -206,10 +206,11 @@ export function App() {
   /** #98: the server checks the answer; it is locked only once the check is back, and only in the same quiz. Throws when the check fails. */
   async function lockCurrent(attemptId: string, attemptToken: string, session: QuizSession) {
     const question = currentQuestion(session);
-    if (!question || session.locked || !session.selected.length) return;
-    const check = await checkAnswer(attemptToken, question.id, session.selected);
+    const answer = answerOf(session, decimal);
+    if (!question || session.locked || !answer) return;
+    const check = await checkAnswer(attemptToken, question.id, answer);
     setPlay((current) => (
-      current?.status === 'playing' && current.quiz.attempt.id === attemptId ? { ...current, session: lockAnswer(current.session, check) } : current
+      current?.status === 'playing' && current.quiz.attempt.id === attemptId ? { ...current, session: lockAnswer(current.session, answer, check) } : current
     ));
   }
 
@@ -282,6 +283,7 @@ export function App() {
           session={play.session}
           reportable={Boolean(member)}
           onChoose={(choiceId, checked) => update((session) => choose(session, choiceId, checked))}
+          onType={(text) => update((session) => typeAnswer(session, text))}
           onLock={() => lockCurrent(play.quiz.attempt.id, play.quiz.attempt.token, play.session)}
           onNext={() => update(nextQuestion)}
         />

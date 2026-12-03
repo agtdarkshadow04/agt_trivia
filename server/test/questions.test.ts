@@ -176,14 +176,14 @@ describe('question authoring and review', () => {
     assert.deepEqual(replaced.json().notices, []);
   });
 
-  it('writes multiple choice only until the other types arrive, and reads every type with its content (#100)', async () => {
+  it('writes only the available types, and reads every type with its content (#100)', async () => {
     const pairs = (response: { json(): { fields: { field: string; code: string }[] } }) => response.json().fields.map((field) => [field.field, field.code]);
     const created = await as('author', 'POST', '/api/member/questions', body(categoryId, 'Typed?', { type: 'choice' }));
     assert.equal(created.statusCode, 201);
     const question = created.json().question as MemberQuestion;
     assert.equal(question.type, 'choice');
     assert.deepEqual([question.isTrue, question.numeric, question.acceptedAnswers, question.items, question.pairs], [null, null, [], [], []]);
-    for (const extra of [{ type: 'true_false', choices: [], isTrue: true }, { type: 'ordering', choices: [], items: ['A', 'B', 'C'] }]) {
+    for (const extra of [{ type: 'short_answer', choices: [], acceptedAnswers: ['A'] }, { type: 'ordering', choices: [], items: ['A', 'B', 'C'] }]) {
       const refused = await as('moderator', 'POST', '/api/member/questions', body(categoryId, 'Not yet?', extra));
       assert.equal(refused.statusCode, 400);
       assert.deepEqual(pairs(refused), [['type', 'not_allowed']]);
@@ -199,6 +199,52 @@ describe('question authoring and review', () => {
     assert.equal(read.type, 'numeric');
     assert.deepEqual(read.numeric, { answer: 9.8, tolerance: 0.1, unit: 'm/s²' });
     assert.deepEqual(read.choices, []);
+  });
+
+  it('writes, approves and plays True/False and Numeric questions, and switches a question\'s type (#101)', async () => {
+    const pairs = (response: { json(): { fields: { field: string; code: string }[] } }) => response.json().fields.map((field) => [field.field, field.code]);
+    const typed = { categoryId: otherCategoryId };
+    const trueFalse = await as('author', 'POST', '/api/member/questions', { ...typed, prompt: 'Atlas is a star?', type: 'true_false', isTrue: false });
+    assert.equal(trueFalse.statusCode, 201, trueFalse.body);
+    const tf = trueFalse.json().question as MemberQuestion;
+    assert.deepEqual([tf.type, tf.isTrue, tf.choices, tf.numeric], ['true_false', false, [], null]);
+    const numericResponse = await as('author', 'POST', '/api/member/questions', {
+      ...typed, prompt: 'Gravity on Earth?', type: 'numeric', numeric: { answer: 9.8, tolerance: 0.1, unit: ' m/s² ' },
+    });
+    assert.equal(numericResponse.statusCode, 201, numericResponse.body);
+    const numeric = numericResponse.json().question as MemberQuestion;
+    assert.deepEqual(numeric.numeric, { answer: 9.8, tolerance: 0.1, unit: 'm/s²' });
+    // The shared validators per type, and no fields of another type.
+    assert.deepEqual(pairs(await as('author', 'POST', '/api/member/questions', { ...typed, prompt: 'Missing?', type: 'true_false' })), [['isTrue', 'required']]);
+    assert.deepEqual(pairs(await as('author', 'POST', '/api/member/questions', { ...typed, prompt: 'Range?', type: 'numeric', numeric: { answer: 1, tolerance: -1, unit: '' } })), [['numeric.tolerance', 'out_of_range']]);
+    assert.deepEqual(pairs(await as('author', 'POST', '/api/member/questions', { ...typed, prompt: 'Both?', type: 'true_false', isTrue: true, numeric: { answer: 1, tolerance: 0, unit: '' } })), [['numeric', 'not_allowed']]);
+
+    for (const question of [tf, numeric]) {
+      const submitted = await as('author', 'POST', `/api/member/questions/${question.id}/submit`, { version: 1 });
+      assert.equal(submitted.statusCode, 200);
+      assert.equal((await as('moderator', 'POST', `/api/member/questions/${question.id}/approve`, { version: 2 })).statusCode, 200);
+    }
+    const quiz = publicQuiz(context, otherCategoryId, 'all');
+    const drawnTf = quiz.questions.find((question) => question.id === tf.id)!;
+    const drawnNumeric = quiz.questions.find((question) => question.id === numeric.id)!;
+    assert.deepEqual(drawnTf.choices.map((choice) => choice.text), ['True', 'False']);
+    assert.equal(drawnNumeric.unit, 'm/s²');
+    const check = (questionId: string, answer: object) => app.inject({
+      method: 'POST', url: '/api/quiz/check', headers: csrf, payload: { attemptToken: quiz.attempt.token, questionId, answer },
+    });
+    const falseId = drawnTf.choices[1].id;
+    assert.equal((await check(tf.id, { choiceIds: [falseId] })).json().correct, true);
+    assert.equal((await check(tf.id, { choiceIds: [drawnTf.choices[0].id] })).json().correct, false);
+    assert.equal((await check(numeric.id, { number: 9.9 })).json().correct, true);
+    assert.equal((await check(numeric.id, { number: 9.95 })).json().correct, false);
+
+    // A Moderator changes the True/False question into a Numeric one: its True and False rows go.
+    const changed = await as('moderator', 'PUT', `/api/member/questions/${tf.id}`, {
+      ...typed, prompt: 'How many moons?', type: 'numeric', numeric: { answer: 2, tolerance: 0, unit: '' }, version: 3,
+    });
+    assert.equal(changed.statusCode, 200, changed.body);
+    assert.deepEqual([changed.json().question.type, changed.json().question.isTrue, changed.json().question.numeric], ['numeric', null, { answer: 2, tolerance: 0, unit: '' }]);
+    assert.deepEqual(getQuestion(context.db, tf.id)!.choices, []);
   });
 
   it('requires a review note to reject, shows it to the author, and clears it on approval', async () => {

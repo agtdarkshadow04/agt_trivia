@@ -3,7 +3,10 @@ import type { MyRanked, RankedQuestion, RankedRun } from '../lib/api';
 import { ApiError } from '../lib/client';
 import { answerRankedQuestion, getMyRanked, nextRankedQuestion, startRankedRun } from '../lib/playerApi';
 import { RANKED_SCORING, secondsLeft } from '../lib/ranked';
-import { SHORTCUT_COUNT, shortcutIndex, shortcutKeys } from '../lib/quizSession';
+import { isChoiceType, SHORTCUT_COUNT, shortcutIndex, shortcutKeys } from '../lib/quizSession';
+import { parseNumberInput } from '../lib/numberInput';
+import type { PlayerAnswer } from '../lib/questionTypes';
+import { NumberAnswer, useChoiceText } from './AnswerParts';
 import { formatTranslation } from '../translations';
 import { useI18n } from './I18n';
 import { ArrowRightIcon, RefreshIcon, TimerIcon, TrophyIcon } from './Icons';
@@ -71,13 +74,19 @@ function RankedQuestionView({ run, question, receivedAt, onAnswer, onTimeout }: 
   run: RankedRun;
   question: RankedQuestion;
   receivedAt: number;
-  onAnswer(choiceIds: string[]): Promise<void>;
+  onAnswer(answer: PlayerAnswer): Promise<void>;
   onTimeout(): void;
 }) {
-  const { t, number } = useI18n();
+  const { t, number, decimal } = useI18n();
+  const choiceText = useChoiceText();
+  const choosing = isChoiceType(question.type);
   const id = useId();
   const heading = useViewHeading(`ranked:${run.id}:${question.position}`);
   const [selected, setSelected] = useState<string[]>([]);
+  const [typed, setTyped] = useState('');
+  // The answer to send, or null while there is none (#101: a Numeric question's number).
+  const typedNumber = parseNumberInput(typed, decimal);
+  const given: PlayerAnswer | null = choosing ? (selected.length ? { choiceIds: selected } : null) : typedNumber === null ? null : { number: typedNumber };
   const [sending, setSending] = useState(false);
   const [now, setNow] = useState(() => Date.now());
   const inputs = useRef<(HTMLInputElement | null)[]>([]);
@@ -90,11 +99,11 @@ function RankedQuestionView({ run, question, receivedAt, onAnswer, onTimeout }: 
     return () => window.clearInterval(timer);
   }, [sending]);
 
-  const submit = useCallback(async (choiceIds: string[]) => {
-    if (sending || !choiceIds.length) return;
+  const submit = useCallback(async (answer: PlayerAnswer | null) => {
+    if (sending || !answer) return;
     setSending(true);
     try {
-      await onAnswer(choiceIds);
+      await onAnswer(answer);
     } finally {
       setSending(false);
     }
@@ -105,9 +114,9 @@ function RankedQuestionView({ run, question, receivedAt, onAnswer, onTimeout }: 
   useEffect(() => {
     if (left > 0 || timedOut.current || sending) return;
     timedOut.current = true;
-    if (selected.length) void submit(selected);
+    if (given) void submit(given);
     else onTimeout();
-  }, [left, selected, sending, submit, onTimeout]);
+  }, [left, given, sending, submit, onTimeout]);
 
   function choose(choiceId: string, checked: boolean) {
     setSelected((current) => (question.multi ? (checked ? [...current.filter((idValue) => idValue !== choiceId), choiceId] : current.filter((idValue) => idValue !== choiceId)) : (checked ? [choiceId] : [])));
@@ -137,7 +146,7 @@ function RankedQuestionView({ run, question, receivedAt, onAnswer, onTimeout }: 
 
   function onSubmit(event: FormEvent) {
     event.preventDefault();
-    void submit(selected);
+    void submit(given);
   }
 
   return (
@@ -153,13 +162,16 @@ function RankedQuestionView({ run, question, receivedAt, onAnswer, onTimeout }: 
       </div>
       {/* Announced once, near the end, not every second. */}
       <p className="sr-only" role="status">{left <= 5 && left > 0 ? formatTranslation(t.ranked.timeLow, { seconds: number(5) }) : ''}</p>
-      <p className="selection-hint" id={`${id}-hint`}>{question.multi ? t.quiz.selectAll : t.quiz.selectOne}</p>
+      <p className="selection-hint" id={`${id}-hint`}>{!choosing ? t.quiz.typeNumber : question.multi ? t.quiz.selectAll : t.quiz.selectOne}</p>
       <h1 className="question-prompt" id={`${id}-prompt`} ref={heading} tabIndex={-1} lang="en">{question.prompt}</h1>
       <form onSubmit={onSubmit} noValidate>
-        <fieldset className="answer-fieldset" aria-describedby={`${id}-hint`} disabled={sending}>
+        {!choosing && <NumberAnswer value={typed} unit={question.unit} disabled={sending} onChange={setTyped} />}
+        {choosing && <fieldset className="answer-fieldset" aria-describedby={`${id}-hint`} disabled={sending}>
           <legend className="sr-only">{t.quiz.answers}</legend>
           <ol className="answer-list">
-            {question.choices.map((choice, index) => (
+            {question.choices.map((choice, index) => {
+              const shown = choiceText(question.type, choice.text);
+              return (
               <li key={choice.id}>
                 <label className="answer">
                   <input
@@ -172,15 +184,16 @@ function RankedQuestionView({ run, question, receivedAt, onAnswer, onTimeout }: 
                     onChange={(event) => choose(choice.id, event.target.checked)}
                   />
                   <span className="answer-marker" aria-hidden="true">{String.fromCharCode(65 + index)}</span>
-                  <span className="answer-text" lang="en">{choice.text}</span>
+                  <span className="answer-text" lang={shown.lang}>{shown.text}</span>
                 </label>
               </li>
-            ))}
+              );
+            })}
           </ol>
-        </fieldset>
+        </fieldset>}
         <div className="quiz-actions">
           <span />
-          <button className="button button-primary button-with-icon quiz-submit" type="submit" disabled={sending || !selected.length}>
+          <button className="button button-primary button-with-icon quiz-submit" type="submit" disabled={sending || !given}>
             {sending ? t.ranked.sending : t.ranked.submit}
             {!sending && <ArrowRightIcon />}
           </button>
@@ -259,16 +272,16 @@ export function RankedPage({ onActive, onBoard }: { onActive(active: boolean): v
     }
   }, [fetchNext, loadMine]);
 
-  const answer = useCallback(async (run: RankedRun, question: RankedQuestion, choiceIds: string[]) => {
+  const answer = useCallback(async (run: RankedRun, question: RankedQuestion, given: PlayerAnswer) => {
     try {
-      const result = await answerRankedQuestion(run.id, question.position, choiceIds);
+      const result = await answerRankedQuestion(run.id, question.position, given);
       setStatus(result.late ? t.ranked.late : t.ranked.received);
       if (result.run.status === 'active') await fetchNext(run.id);
       else { setPhase({ status: 'done', run: result.run }); loadMine(); }
     } catch (cause) {
       // The answer already arrived, or the question moved on: the server knows where the run is.
       if (cause instanceof ApiError && (cause.code === 'question_not_current' || cause.code === 'run_not_active')) await fetchNext(run.id);
-      else setPhase({ status: 'error', cause, retry: () => void answer(run, question, choiceIds) });
+      else setPhase({ status: 'error', cause, retry: () => void answer(run, question, given) });
     }
   }, [fetchNext, loadMine, t]);
 
@@ -288,7 +301,7 @@ export function RankedPage({ onActive, onBoard }: { onActive(active: boolean): v
         run={phase.run}
         question={phase.question}
         receivedAt={phase.receivedAt}
-        onAnswer={(choiceIds) => answer(phase.run, phase.question, choiceIds)}
+        onAnswer={(given) => answer(phase.run, phase.question, given)}
         onTimeout={() => timeout(phase.run.id)}
       />
     );

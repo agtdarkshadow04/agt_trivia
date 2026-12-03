@@ -1,4 +1,4 @@
-import { type InputHTMLAttributes, type ReactNode, type SelectHTMLAttributes, type TextareaHTMLAttributes, useId } from 'react';
+import { type InputHTMLAttributes, type ReactNode, type Ref, type SelectHTMLAttributes, type TextareaHTMLAttributes, useId } from 'react';
 import { ApiError } from '../lib/client';
 import { errorText, fieldErrorText, type FieldError } from '../lib/errors';
 import type { Translations } from '../translations';
@@ -15,7 +15,7 @@ interface FieldParts {
   error?: string;
 }
 
-export function TextField({ label, help, error, ...input }: FieldParts & InputHTMLAttributes<HTMLInputElement>) {
+export function TextField({ label, help, error, ...input }: FieldParts & InputHTMLAttributes<HTMLInputElement> & { ref?: Ref<HTMLInputElement> }) {
   const id = useId();
   const helpId = help ? `${id}-help` : undefined;
   const errorId = error ? `${id}-error` : undefined;

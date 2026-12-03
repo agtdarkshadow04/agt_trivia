@@ -3,10 +3,13 @@ import type { MemberQuestion, MemberQuestionStatus, MemberSession, PublicCategor
 import { roleAtLeast } from '../lib/api';
 import { fieldErrorText, type FieldError } from '../lib/errors';
 import { changeQuestionStatus, createQuestion, deleteQuestion, listQuestions, rejectQuestion, replaceQuestion } from '../lib/playerApi';
+import { AVAILABLE_QUESTION_TYPES, type QuestionType } from '../lib/questionTypes';
+import { parseNumberInput } from '../lib/numberInput';
 import { canAddChoice, canRemoveChoice, choiceLetter, draftBody, draftErrors, draftFromQuestion, emptyDraft, type QuestionDraft } from '../lib/questionForm';
 import { allowedQuestionActions, canChangeCredit, defaultCredit, type QuestionAction } from '../lib/questionRules';
 import { errorsOf, questionLimits, questionNotices, reviewNoteError } from '../lib/validation';
 import { formatTranslation } from '../translations';
+import { useChoiceText, useNumericKeyText } from './AnswerParts';
 import { ConfirmDialog, Dialog } from './Dialog';
 import { formErrors, noFormErrors, SelectField, TextAreaField, TextField } from './Field';
 import { useI18n } from './I18n';
@@ -49,28 +52,46 @@ function Guidelines() {
 
 /** The question as players see it once they have answered: the correct answers marked in words and with an icon. */
 function QuestionPreview({ draft, credit, categoryName }: { draft: QuestionDraft; credit: string; categoryName: string }) {
-  const { t } = useI18n();
-  const correct = draft.choices.filter((choice) => choice.isCorrect).length;
+  const { t, decimal } = useI18n();
+  const choiceText = useChoiceText();
+  const numericKeyText = useNumericKeyText();
   const prompt = draft.prompt.trim();
+  // #101: True/False shows its two fixed answers; Numeric the answer that counts.
+  const choices = draft.type === 'true_false'
+    ? [{ text: 'True', isCorrect: draft.isTrue }, { text: 'False', isCorrect: !draft.isTrue }]
+    : draft.choices;
+  const correct = choices.filter((choice) => choice.isCorrect).length;
+  const answer = parseNumberInput(draft.numericAnswer, decimal);
+  const tolerance = draft.numericTolerance.trim() ? parseNumberInput(draft.numericTolerance, decimal) : 0;
   return (
     <section className="question-preview" aria-labelledby="question-preview-title">
       <h2 id="question-preview-title">{t.authoring.previewTitle}</h2>
       <p className="preview-intro">{t.authoring.previewText}</p>
       <div className="quiz-panel">
         {categoryName && <div className="quiz-meta"><span lang="en">{categoryName}</span></div>}
-        <p className="selection-hint">{correct > 1 ? t.quiz.selectAll : t.quiz.selectOne}</p>
+        <p className="selection-hint">{draft.type === 'numeric' ? t.quiz.typeNumber : correct > 1 ? t.quiz.selectAll : t.quiz.selectOne}</p>
         <p className="question-prompt preview-prompt" lang="en">{prompt || t.authoring.previewEmpty}</p>
-        <ol className="answer-list">
-          {draft.choices.map((choice, index) => (
-            <li key={index}>
-              <span className={`answer ${choice.isCorrect ? 'answer-correct' : 'answer-muted'}`}>
-                <span className="answer-marker" aria-hidden="true">{choiceLetter(index)}</span>
-                <span className="answer-text" lang="en">{choice.text.trim() || '—'}</span>
-                {choice.isCorrect && <span className="answer-state answer-state-correct"><CheckCircleIcon />{t.authoring.correctAnswer}</span>}
-              </span>
-            </li>
-          ))}
-        </ol>
+        {draft.type === 'numeric' ? (
+          <p className="preview-number">
+            <CheckCircleIcon />
+            {answer === null || tolerance === null ? t.authoring.previewNoNumber : numericKeyText({ answer, tolerance }, draft.numericUnit.trim())}
+          </p>
+        ) : (
+          <ol className="answer-list">
+            {choices.map((choice, index) => {
+              const shown = choiceText(draft.type, choice.text);
+              return (
+                <li key={index}>
+                  <span className={`answer ${choice.isCorrect ? 'answer-correct' : 'answer-muted'}`}>
+                    <span className="answer-marker" aria-hidden="true">{choiceLetter(index)}</span>
+                    <span className="answer-text" lang={shown.lang}>{shown.text.trim() || '—'}</span>
+                    {choice.isCorrect && <span className="answer-state answer-state-correct"><CheckCircleIcon />{t.authoring.correctAnswer}</span>}
+                  </span>
+                </li>
+              );
+            })}
+          </ol>
+        )}
         <div className="quiz-actions">
           <span className="quiz-credit">{credit.trim() ? formatTranslation(t.quiz.submittedBy, { author: credit.trim() }) : t.quiz.allianceArchive}</span>
         </div>
@@ -88,11 +109,11 @@ function QuestionForm({ member, categories, question, onDone, onBack }: {
   onDone(question: MemberQuestion, message: string, notices: FieldError[]): void;
   onBack(): void;
 }) {
-  const { t } = useI18n();
+  const { t, decimal } = useI18n();
   const heading = useViewHeading(question ? `edit:${question.id}` : 'new-question');
   const withCredit = canChangeCredit(member.role);
   const ownCredit = defaultCredit(member.displayName, questionLimits.authorCredit.max) ?? '';
-  const [draft, setDraft] = useState<QuestionDraft>(() => (question ? draftFromQuestion(question) : emptyDraft('', ownCredit)));
+  const [draft, setDraft] = useState<QuestionDraft>(() => (question ? draftFromQuestion(question, decimal) : emptyDraft('', ownCredit)));
   const [errors, setErrors] = useState(noFormErrors);
   const [busy, setBusy] = useState(false);
   const maySubmit = question === null || allowedQuestionActions(member, question).includes('submit');
@@ -109,12 +130,12 @@ function QuestionForm({ member, categories, question, onDone, onBack }: {
   }));
 
   async function save(submit: boolean) {
-    const problems = draftErrors(draft, withCredit);
+    const problems = draftErrors(draft, withCredit, decimal);
     setErrors(formErrors(problems, t, labels));
     if (problems.length) return;
     setBusy(true);
     try {
-      const body = draftBody(draft, withCredit);
+      const body = draftBody(draft, withCredit, decimal);
       let result = question ? await replaceQuestion(question.id, question.version, body) : await createQuestion(body);
       let message = question ? t.authoring.saved : t.authoring.created;
       if (submit) {
@@ -170,7 +191,68 @@ function QuestionForm({ member, categories, question, onDone, onBack }: {
               help={notices.length ? formatTranslation(t.fieldErrors.too_many_words, { field: t.fields.prompt, max: questionLimits.promptWords, count: notices[0].params?.count ?? 0 }) : t.authoring.promptHelp}
               error={errors.fields.prompt}
             />
-            <fieldset className="question-choices">
+            <fieldset className="question-type">
+              <legend>{t.fields.type}</legend>
+              <div className="question-type-options">
+                {AVAILABLE_QUESTION_TYPES.map((type) => (
+                  <label key={type} className="check-field">
+                    <input type="radio" name="question-type" value={type} checked={draft.type === type} onChange={() => change({ type: type as QuestionType })} />
+                    {t.authoring.types[type as keyof typeof t.authoring.types]}
+                  </label>
+                ))}
+              </div>
+              {errors.fields.type && <p className="field-error">{errors.fields.type}</p>}
+            </fieldset>
+            {draft.type === 'true_false' && (
+              <fieldset className="question-choices">
+                <legend>{t.fields.isTrue}</legend>
+                <p className="field-help">{t.authoring.trueFalseHelp}</p>
+                {errors.fields.isTrue && <p className="field-error">{errors.fields.isTrue}</p>}
+                <div className="question-type-options">
+                  {[true, false].map((value) => (
+                    <label key={String(value)} className="check-field">
+                      <input type="radio" name="question-is-true" checked={draft.isTrue === value} onChange={() => change({ isTrue: value })} />
+                      {value ? t.quiz.trueLabel : t.quiz.falseLabel}
+                    </label>
+                  ))}
+                </div>
+              </fieldset>
+            )}
+            {draft.type === 'numeric' && (
+              <fieldset className="question-choices">
+                <legend>{t.authoring.numericTitle}</legend>
+                <TextField
+                  label={t.fields['numeric.answer']}
+                  value={draft.numericAnswer}
+                  inputMode="decimal"
+                  autoComplete="off"
+                  onChange={(event) => change({ numericAnswer: event.target.value })}
+                  required
+                  help={formatTranslation(t.quiz.numberHelp, { separator: decimal })}
+                  error={errors.fields['numeric.answer']}
+                />
+                <TextField
+                  label={t.fields['numeric.tolerance']}
+                  value={draft.numericTolerance}
+                  inputMode="decimal"
+                  autoComplete="off"
+                  onChange={(event) => change({ numericTolerance: event.target.value })}
+                  help={t.authoring.numericToleranceHelp}
+                  error={errors.fields['numeric.tolerance']}
+                />
+                <TextField
+                  label={t.fields['numeric.unit']}
+                  value={draft.numericUnit}
+                  lang="en"
+                  maxLength={questionLimits.unit.max}
+                  autoComplete="off"
+                  onChange={(event) => change({ numericUnit: event.target.value })}
+                  help={t.authoring.numericUnitHelp}
+                  error={errors.fields['numeric.unit']}
+                />
+              </fieldset>
+            )}
+            {draft.type === 'choice' && <fieldset className="question-choices">
               <legend>{t.fields.choices}</legend>
               <p className="field-help" id="question-choices-help">{t.authoring.answersHelp}</p>
               {errors.fields.choices && <p className="field-error">{errors.fields.choices}</p>}
@@ -215,7 +297,7 @@ function QuestionForm({ member, categories, question, onDone, onBack }: {
                   </button>
                 </div>
               )}
-            </fieldset>
+            </fieldset>}
             {withCredit ? (
               <TextField label={t.fields.authorCredit} value={draft.authorCredit} onChange={(event) => change({ authorCredit: event.target.value })} help={t.authoring.creditHelp} error={errors.fields.authorCredit} />
             ) : (
@@ -296,7 +378,13 @@ function QuestionCard({ question, member, categoryName, showAuthor, openAction, 
 }) {
   const { t } = useI18n();
   const id = useId();
+  const choiceText = useChoiceText();
+  const numericKeyText = useNumericKeyText();
   const actions = allowedQuestionActions(member, question);
+  // #101: a True/False question shows its two answers, a Numeric one its answer and range.
+  const choices = question.type === 'true_false'
+    ? [{ id: 'true', text: 'True', isCorrect: question.isTrue === true }, { id: 'false', text: 'False', isCorrect: question.isTrue === false }]
+    : question.choices;
   return (
     <article className="question-card" aria-labelledby={`${id}-prompt`}>
       <div className="question-card-meta">
@@ -304,16 +392,24 @@ function QuestionCard({ question, member, categoryName, showAuthor, openAction, 
         <span lang="en">{categoryName}</span>
         {showAuthor && <span>{question.createdByName ? formatTranslation(t.authoring.writtenBy, { name: question.createdByName }) : t.authoring.noAuthor}</span>}
       </div>
+      <p className="question-card-type">{t.authoring.types[question.type as keyof typeof t.authoring.types] ?? question.type}</p>
       <h2 id={`${id}-prompt`} className="question-card-prompt" lang="en">{question.prompt}</h2>
-      <ol className="question-card-answers">
-        {question.choices.map((choice, index) => (
-          <li key={choice.id}>
-            <span aria-hidden="true">{choiceLetter(index)}</span>
-            <span lang="en">{choice.text}</span>
-            {choice.isCorrect && <span className="answer-state answer-state-correct"><CheckCircleIcon />{t.authoring.correctAnswer}</span>}
-          </li>
-        ))}
-      </ol>
+      {question.numeric ? (
+        <p className="question-card-number">{numericKeyText(question.numeric, question.numeric.unit)}</p>
+      ) : (
+        <ol className="question-card-answers">
+          {choices.map((choice, index) => {
+            const shown = choiceText(question.type, choice.text);
+            return (
+              <li key={choice.id}>
+                <span aria-hidden="true">{choiceLetter(index)}</span>
+                <span lang={shown.lang}>{shown.text}</span>
+                {choice.isCorrect && <span className="answer-state answer-state-correct"><CheckCircleIcon />{t.authoring.correctAnswer}</span>}
+              </li>
+            );
+          })}
+        </ol>
+      )}
       {question.reviewNote && (
         <div className="question-note">
           <strong>{t.authoring.reviewNote}</strong>

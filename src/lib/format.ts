@@ -53,6 +53,11 @@ export function formatNumber(value: number, { tag }: Pick<FormatOptions, 'tag'>)
   return new Intl.NumberFormat(tag).format(value);
 }
 
+/** A number with every decimal it has (up to 12), not rounded to 3: a Numeric question's answer (#101). */
+export function formatExactNumber(value: number, { tag }: Pick<FormatOptions, 'tag'>) {
+  return new Intl.NumberFormat(tag, { maximumFractionDigits: 12 }).format(value);
+}
+
 /** A byte count in the largest unit that keeps it above 1 (`1.5 MB`), with the locale's digits and unit names. */
 export function formatBytes(value: number, { tag }: Pick<FormatOptions, 'tag'>) {
   const units = ['byte', 'kilobyte', 'megabyte', 'gigabyte'] as const;

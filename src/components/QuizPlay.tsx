@@ -1,9 +1,10 @@
 import { type FormEvent, useEffect, useId, useRef, useState } from 'react';
 import type { CategoryStats, PublicCategory, QuizLength } from '../lib/api';
 import { availableLengths } from '../lib/quiz';
-import { choiceState, currentQuestion, isMultiAnswer, lastAnswer, quizResult, reviewAnswers, SHORTCUT_COUNT, shortcutIndex, shortcutKeys, type ChoiceState, type QuizSession } from '../lib/quizSession';
+import { answerOf, choiceState, currentQuestion, isChoiceType, isMultiAnswer, lastAnswer, quizResult, reviewAnswers, SHORTCUT_COUNT, shortcutIndex, shortcutKeys, type ChoiceState, type QuizSession } from '../lib/quizSession';
 import { shareSummary } from '../lib/share';
 import { formatTranslation } from '../translations';
+import { NumberAnswer, useChoiceText, useNumberText, useNumericKeyText } from './AnswerParts';
 import { PersonalBest } from './CategoryList';
 import { TextAreaField } from './Field';
 import { useI18n } from './I18n';
@@ -92,31 +93,41 @@ const answerClass: Record<ChoiceState, string> = {
 };
 
 /**
- * One question (#16): radio buttons for a single-answer question, checkboxes
- * for a multi-answer one; Lock answer has the server check it (#98) and shows
+ * One question (#16): radio buttons for a single-answer or True/False
+ * question, checkboxes for a multi-answer one, a number field for a Numeric
+ * one (#101); Lock answer has the server check it (#98) and shows
  * the feedback, then Next question (or View results) moves on. While the check
  * runs the answers stay disabled; when it fails, the error is shown and Lock
  * answer tries again.
  */
-export function QuestionView({ category, session, reportable = false, onChoose, onLock, onNext }: {
+export function QuestionView({ category, session, reportable = false, onChoose, onType, onLock, onNext }: {
   category: PublicCategory;
   session: QuizSession;
   /** A signed-in member can report a problem with the question (#46). */
   reportable?: boolean;
   onChoose(choiceId: string, checked: boolean): void;
+  /** What the player types for a Numeric question (#101). */
+  onType(text: string): void;
   /** Checks and locks the answer; rejects when the check fails. */
   onLock(): Promise<void>;
   onNext(): void;
 }) {
-  const { t, number, error } = useI18n();
+  const { t, number, error, decimal } = useI18n();
   const id = useId();
   const question = currentQuestion(session)!;
+  const choiceText = useChoiceText();
+  const numericKeyText = useNumericKeyText();
+  const choosing = isChoiceType(question.type);
+  const ready = answerOf(session, decimal) !== null;
   const heading = useViewHeading(`question:${session.index}`);
   const multi = isMultiAnswer(question);
   const total = session.questions.length;
   const last = session.index === total - 1;
   const answer = lastAnswer(session);
-  const correctTexts = question.choices.filter((choice) => answer?.correctChoiceIds.includes(choice.id)).map((choice) => choice.text);
+  const correctTexts = question.choices.filter((choice) => answer?.key?.correctChoiceIds.includes(choice.id)).map((choice) => choiceText(question.type, choice.text).text);
+  const correctText = answer?.key?.correctNumber != null
+    ? numericKeyText({ answer: answer.key.correctNumber, tolerance: answer.key.tolerance ?? 0 }, question.unit)
+    : formatTranslation(correctTexts.length > 1 ? t.quiz.correctAnswers : t.quiz.correctAnswer, { answers: correctTexts.join(', ') });
   const [checking, setChecking] = useState(false);
   const [checkError, setCheckError] = useState<string | null>(null);
   // Each question starts without a pending check or its error.
@@ -184,19 +195,23 @@ export function QuestionView({ category, session, reportable = false, onChoose, 
         <span>{formatTranslation(t.quiz.progress, { number: number(session.index + 1), total: number(total) })}</span>
       </div>
       <progress className="quiz-progress" max={total} value={session.index + 1} aria-label={t.quiz.progressLabel} />
-      <p className="selection-hint" id={`${id}-hint`}>{multi ? t.quiz.selectAll : t.quiz.selectOne}</p>
-      {!session.locked && (
+      <p className="selection-hint" id={`${id}-hint`}>{!choosing ? t.quiz.typeNumber : multi ? t.quiz.selectAll : t.quiz.selectOne}</p>
+      {!session.locked && shownChoices > 0 && (
         <p className="shortcut-hint">
           {formatTranslation(t.quiz.shortcutHint, { letters: `A–${String.fromCharCode(64 + shownChoices)}`, numbers: `1–${shownChoices}` })}
         </p>
       )}
       <h1 className="question-prompt" id={`${id}-prompt`} ref={heading} tabIndex={-1} lang="en">{question.prompt}</h1>
       <form onSubmit={submit} noValidate>
-        <fieldset className="answer-fieldset" aria-describedby={`${id}-hint`}>
+        {!choosing && (
+          <NumberAnswer value={session.typed} unit={question.unit} disabled={session.locked || checking} onChange={onType} />
+        )}
+        {choosing && <fieldset className="answer-fieldset" aria-describedby={`${id}-hint`}>
           <legend className="sr-only">{t.quiz.answers}</legend>
           <ol className="answer-list">
             {question.choices.map((choice, index) => {
               const state = choiceState(session, choice.id);
+              const shown = choiceText(question.type, choice.text);
               return (
                 <li key={choice.id}>
                   <label className={`answer ${state ? answerClass[state] : ''}`.trim()}>
@@ -211,14 +226,14 @@ export function QuestionView({ category, session, reportable = false, onChoose, 
                       onChange={(event) => onChoose(choice.id, event.target.checked)}
                     />
                     <span className="answer-marker" aria-hidden="true">{String.fromCharCode(65 + index)}</span>
-                    <span className="answer-text" lang="en">{choice.text}</span>
+                    <span className="answer-text" lang={shown.lang}>{shown.text}</span>
                     <AnswerState state={state} />
                   </label>
                 </li>
               );
             })}
           </ol>
-        </fieldset>
+        </fieldset>}
         <div role="status" aria-live="polite">
           {checking && <p className="quiz-checking">{t.quiz.checking}</p>}
           {checkError && <p className="error-note">{formatTranslation(t.quiz.checkFailed, { reason: checkError })}</p>}
@@ -231,7 +246,7 @@ export function QuestionView({ category, session, reportable = false, onChoose, 
                   {answer.outcome === 'correct'
                     ? t.quiz.scoreUpdated
                     : answer.outcome === 'wrong'
-                      ? formatTranslation(correctTexts.length > 1 ? t.quiz.correctAnswers : t.quiz.correctAnswer, { answers: correctTexts.join(', ') })
+                      ? correctText
                       : t.quiz.withdrawnText}
                 </p>
               </div>
@@ -242,7 +257,7 @@ export function QuestionView({ category, session, reportable = false, onChoose, 
           <span className="quiz-credit">
             {question.authorCredit ? formatTranslation(t.quiz.submittedBy, { author: question.authorCredit }) : t.quiz.allianceArchive}
           </span>
-          <button ref={submitButton} className="button button-primary button-with-icon quiz-submit" type="submit" disabled={!session.locked && (session.selected.length === 0 || checking)} aria-busy={checking || undefined}>
+          <button ref={submitButton} className="button button-primary button-with-icon quiz-submit" type="submit" disabled={!session.locked && (!ready || checking)} aria-busy={checking || undefined}>
             {session.locked ? (last ? t.quiz.viewResults : t.quiz.nextQuestion) : t.quiz.lockAnswer}
             {session.locked && <ArrowRightIcon />}
           </button>
@@ -287,7 +302,14 @@ function ScoreRing({ score, total, percent }: { score: number; total: number; pe
  */
 function AnswerReview({ session, reportable }: { session: QuizSession; reportable: boolean }) {
   const { t, number } = useI18n();
+  const choiceText = useChoiceText();
+  const numberText = useNumberText();
+  const numericKeyText = useNumericKeyText();
   const items = reviewAnswers(session);
+  const given = (item: typeof items[number]) => (item.number !== null ? numberText(item.number, item.unit) : item.chosen.map((text) => choiceText(item.type, text).text).join(', '));
+  const key = (item: typeof items[number]) => (item.correctNumber
+    ? numericKeyText(item.correctNumber, item.unit)
+    : formatTranslation(item.correct.length > 1 ? t.quiz.correctAnswers : t.quiz.correctAnswer, { answers: item.correct.map((text) => choiceText(item.type, text).text).join(', ') }));
   if (!items.length) return null;
   return (
     <details className="answer-review">
@@ -301,8 +323,8 @@ function AnswerReview({ session, reportable }: { session: QuizSession; reportabl
               {item.outcome === 'correct' ? <CheckCircleIcon /> : <XCircleIcon />}
               {item.outcome === 'correct' ? t.quiz.stateCorrectChosen : item.outcome === 'wrong' ? t.quiz.stateWrongChosen : t.quiz.stateWithdrawn}
             </span>
-            <p>{formatTranslation(t.quiz.reviewChosen, { answers: item.chosen.join(', ') })}</p>
-            {item.outcome === 'wrong' && <p>{formatTranslation(item.correct.length > 1 ? t.quiz.correctAnswers : t.quiz.correctAnswer, { answers: item.correct.join(', ') })}</p>}
+            <p>{formatTranslation(t.quiz.reviewChosen, { answers: given(item) })}</p>
+            {item.outcome === 'wrong' && <p>{key(item)}</p>}
             {reportable && <div><ReportButton questionId={item.questionId} prompt={item.prompt} /></div>}
           </li>
         ))}
