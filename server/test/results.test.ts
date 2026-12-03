@@ -8,7 +8,7 @@ import { withDataWrite } from '../dataWrite.js';
 import { openDatabase } from '../db.js';
 import { AdminMemberService } from '../members.js';
 import { deleteCategory, insertCategory } from '../repository/categories.js';
-import { insertQuestion, type Question } from '../repository/questions.js';
+import { getQuestion, insertQuestion, type Question } from '../repository/questions.js';
 import { insertResult } from '../repository/results.js';
 import { getSecret } from '../repository/secrets.js';
 import { publicQuiz } from '../quizRoutes.js';
@@ -258,8 +258,11 @@ describe('signed quiz attempts (#45)', () => {
   after(async () => { await app.close(); context.close(); });
 
   const draw = async (length = 'all', categoryId = space.category.id) => (await app.inject(`/api/categories/${categoryId}/quiz?length=${length}`)).json() as PublicQuiz;
-  /** Right answers to every question of `quiz`, in the order drawn. */
-  const answersFor = (quiz: PublicQuiz) => quiz.questions.map((question) => ({ questionId: question.id, choiceIds: question.correctChoiceIds }));
+  /** Right answers to every question of `quiz`, in the order drawn; the quiz itself carries no answer key (#98). */
+  const answersFor = (quiz: PublicQuiz) => quiz.questions.map((question) => ({
+    questionId: question.id,
+    choiceIds: getQuestion(context.db, question.id)!.choices.filter((choice) => choice.isCorrect).map((choice) => choice.id),
+  }));
   const save = (key: keyof typeof cookies, body: object) => app.inject({
     method: 'POST', url: '/api/member/results', headers: { cookie: cookies[key], ...csrf }, payload: body,
   });

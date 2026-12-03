@@ -69,9 +69,16 @@ export interface PublicQuestion {
   prompt: string;
   /** 2 to 4 answers, shuffled anew for every quiz (#41). */
   choices: { id: string; text: string }[];
-  /** More than one for a multi-answer question. */
-  correctChoiceIds: string[];
+  /** More than one answer is correct; which ones only the check says (#98). */
+  multiAnswer: boolean;
   authorCredit: string | null;
+}
+
+/** `POST /api/quiz/check` (#98): one answer checked on the server. */
+export interface AnswerCheck {
+  questionId: string;
+  correct: boolean;
+  correctChoiceIds: string[];
 }
 
 /** `GET /api/categories/{id}/quiz?length=` (#15). */

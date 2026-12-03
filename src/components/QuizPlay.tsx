@@ -1,7 +1,7 @@
 import { type FormEvent, useEffect, useId, useRef, useState } from 'react';
 import type { CategoryStats, PublicCategory, QuizLength } from '../lib/api';
 import { availableLengths } from '../lib/quiz';
-import { choiceState, currentQuestion, isMultiAnswer, quizResult, reviewAnswers, SHORTCUT_COUNT, shortcutIndex, shortcutKeys, type ChoiceState, type QuizSession } from '../lib/quizSession';
+import { choiceState, currentQuestion, isMultiAnswer, lastAnswer, quizResult, reviewAnswers, SHORTCUT_COUNT, shortcutIndex, shortcutKeys, type ChoiceState, type QuizSession } from '../lib/quizSession';
 import { shareSummary } from '../lib/share';
 import { formatTranslation } from '../translations';
 import { PersonalBest } from './CategoryList';
@@ -93,8 +93,10 @@ const answerClass: Record<ChoiceState, string> = {
 
 /**
  * One question (#16): radio buttons for a single-answer question, checkboxes
- * for a multi-answer one; Lock answer grades it and shows the feedback, then
- * Next question (or View results) moves on.
+ * for a multi-answer one; Lock answer has the server check it (#98) and shows
+ * the feedback, then Next question (or View results) moves on. While the check
+ * runs the answers stay disabled; when it fails, the error is shown and Lock
+ * answer tries again.
  */
 export function QuestionView({ category, session, reportable = false, onChoose, onLock, onNext }: {
   category: PublicCategory;
@@ -102,34 +104,56 @@ export function QuestionView({ category, session, reportable = false, onChoose, 
   /** A signed-in member can report a problem with the question (#46). */
   reportable?: boolean;
   onChoose(choiceId: string, checked: boolean): void;
-  onLock(): void;
+  /** Checks and locks the answer; rejects when the check fails. */
+  onLock(): Promise<void>;
   onNext(): void;
 }) {
-  const { t, number } = useI18n();
+  const { t, number, error } = useI18n();
   const id = useId();
   const question = currentQuestion(session)!;
   const heading = useViewHeading(`question:${session.index}`);
   const multi = isMultiAnswer(question);
   const total = session.questions.length;
   const last = session.index === total - 1;
-  const correctTexts = question.choices.filter((choice) => question.correctChoiceIds.includes(choice.id)).map((choice) => choice.text);
+  const answer = lastAnswer(session);
+  const correctTexts = question.choices.filter((choice) => answer?.correctChoiceIds.includes(choice.id)).map((choice) => choice.text);
+  const [checking, setChecking] = useState(false);
+  const [checkError, setCheckError] = useState<string | null>(null);
+  // Each question starts without a pending check or its error.
+  useEffect(() => { setChecking(false); setCheckError(null); }, [session.index]);
+  const busy = useRef(false);
   // Locking disables the answers, which would drop the keyboard focus: it moves on to Next question (A11Y-5).
   const submitButton = useRef<HTMLButtonElement>(null);
   useEffect(() => {
     if (session.locked) submitButton.current?.focus();
   }, [session.locked]);
 
+  async function lock() {
+    if (busy.current) return;
+    busy.current = true;
+    setChecking(true);
+    setCheckError(null);
+    try {
+      await onLock();
+    } catch (cause) {
+      setCheckError(error(cause));
+    } finally {
+      busy.current = false;
+      setChecking(false);
+    }
+  }
+
   function submit(event: FormEvent) {
     event.preventDefault();
     if (session.locked) onNext();
-    else onLock();
+    else void lock();
   }
 
   // #68: A–F or 1–6 picks an answer (toggles it for a multi-answer question) and focuses it, so screen readers
   // announce it; Enter still locks the answer through the form.
   const inputs = useRef<(HTMLInputElement | null)[]>([]);
-  const latest = useRef({ session, onChoose });
-  useEffect(() => { latest.current = { session, onChoose }; });
+  const latest = useRef({ session, onChoose, checking });
+  useEffect(() => { latest.current = { session, onChoose, checking }; });
   useEffect(() => {
     if (session.locked) return undefined;
     function onKeyDown(event: KeyboardEvent) {
@@ -138,9 +162,9 @@ export function QuestionView({ category, session, reportable = false, onChoose, 
       if (target?.closest('textarea, select, [contenteditable="true"], input:not([type="radio"]):not([type="checkbox"])')) return;
       // The report dialog, the settings or a leave confirmation is open.
       if (document.querySelector('[aria-modal="true"]')) return;
-      const { session: current, onChoose: choose } = latest.current;
+      const { session: current, onChoose: choose, checking: pending } = latest.current;
       const question = currentQuestion(current);
-      if (!question || current.locked) return;
+      if (!question || current.locked || pending) return;
       const index = shortcutIndex(event.key, question.choices.length);
       if (index === null) return;
       event.preventDefault();
@@ -183,7 +207,7 @@ export function QuestionView({ category, session, reportable = false, onChoose, 
                       name={`answer-${question.id}`}
                       value={choice.id}
                       checked={session.selected.includes(choice.id)}
-                      disabled={session.locked}
+                      disabled={session.locked || checking}
                       onChange={(event) => onChoose(choice.id, event.target.checked)}
                     />
                     <span className="answer-marker" aria-hidden="true">{String.fromCharCode(65 + index)}</span>
@@ -196,15 +220,19 @@ export function QuestionView({ category, session, reportable = false, onChoose, 
           </ol>
         </fieldset>
         <div role="status" aria-live="polite">
-          {session.locked && (
-            <div className={`feedback ${session.lastCorrect ? 'feedback-correct' : 'feedback-wrong'}`}>
-              {session.lastCorrect ? <CheckCircleIcon /> : <XCircleIcon />}
+          {checking && <p className="quiz-checking">{t.quiz.checking}</p>}
+          {checkError && <p className="error-note">{formatTranslation(t.quiz.checkFailed, { reason: checkError })}</p>}
+          {answer && (
+            <div className={`feedback ${answer.outcome === 'correct' ? 'feedback-correct' : 'feedback-wrong'}`}>
+              {answer.outcome === 'correct' ? <CheckCircleIcon /> : <XCircleIcon />}
               <div>
-                <strong>{session.lastCorrect ? t.quiz.feedbackCorrect : t.quiz.feedbackWrong}</strong>
+                <strong>{answer.outcome === 'correct' ? t.quiz.feedbackCorrect : answer.outcome === 'wrong' ? t.quiz.feedbackWrong : t.quiz.feedbackWithdrawn}</strong>
                 <p>
-                  {session.lastCorrect
+                  {answer.outcome === 'correct'
                     ? t.quiz.scoreUpdated
-                    : formatTranslation(correctTexts.length > 1 ? t.quiz.correctAnswers : t.quiz.correctAnswer, { answers: correctTexts.join(', ') })}
+                    : answer.outcome === 'wrong'
+                      ? formatTranslation(correctTexts.length > 1 ? t.quiz.correctAnswers : t.quiz.correctAnswer, { answers: correctTexts.join(', ') })
+                      : t.quiz.withdrawnText}
                 </p>
               </div>
             </div>
@@ -214,7 +242,7 @@ export function QuestionView({ category, session, reportable = false, onChoose, 
           <span className="quiz-credit">
             {question.authorCredit ? formatTranslation(t.quiz.submittedBy, { author: question.authorCredit }) : t.quiz.allianceArchive}
           </span>
-          <button ref={submitButton} className="button button-primary button-with-icon quiz-submit" type="submit" disabled={!session.locked && session.selected.length === 0}>
+          <button ref={submitButton} className="button button-primary button-with-icon quiz-submit" type="submit" disabled={!session.locked && (session.selected.length === 0 || checking)} aria-busy={checking || undefined}>
             {session.locked ? (last ? t.quiz.viewResults : t.quiz.nextQuestion) : t.quiz.lockAnswer}
             {session.locked && <ArrowRightIcon />}
           </button>
@@ -269,11 +297,12 @@ function AnswerReview({ session, reportable }: { session: QuizSession; reportabl
           <li key={item.questionId} className="review-item">
             <p className="review-item-meta">{formatTranslation(t.quiz.progress, { number: number(index + 1), total: number(items.length) })}</p>
             <p className="review-item-prompt" lang="en">{item.prompt}</p>
-            <span className={`answer-state ${item.right ? 'answer-state-correct' : 'answer-state-wrong'}`}>
-              {item.right ? <CheckCircleIcon /> : <XCircleIcon />}{item.right ? t.quiz.stateCorrectChosen : t.quiz.stateWrongChosen}
+            <span className={`answer-state ${item.outcome === 'correct' ? 'answer-state-correct' : 'answer-state-wrong'}`}>
+              {item.outcome === 'correct' ? <CheckCircleIcon /> : <XCircleIcon />}
+              {item.outcome === 'correct' ? t.quiz.stateCorrectChosen : item.outcome === 'wrong' ? t.quiz.stateWrongChosen : t.quiz.stateWithdrawn}
             </span>
             <p>{formatTranslation(t.quiz.reviewChosen, { answers: item.chosen.join(', ') })}</p>
-            {!item.right && <p>{formatTranslation(item.correct.length > 1 ? t.quiz.correctAnswers : t.quiz.correctAnswer, { answers: item.correct.join(', ') })}</p>}
+            {item.outcome === 'wrong' && <p>{formatTranslation(item.correct.length > 1 ? t.quiz.correctAnswers : t.quiz.correctAnswer, { answers: item.correct.join(', ') })}</p>}
             {reportable && <div><ReportButton questionId={item.questionId} prompt={item.prompt} /></div>}
           </li>
         ))}

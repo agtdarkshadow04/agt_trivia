@@ -23,9 +23,11 @@ The server's REST API lives under `/api/`. The complete, generated description i
   **The two cookies never stand in for each other:** an Admin route ignores the member cookie and a member route
   ignores the Admin's, so a Moderator is never the Admin and the Admin is never a member.
 - **CSRF:** every state-changing request to `/api/setup`, `/api/admin/*` and `/api/member/*`, sign-in and sign-out
-  included, must carry the header `x-agt-request: 1` (`403 csrf` otherwise). The browser client adds it.
+  included, and every `POST /api/quiz/check`, must carry the header `x-agt-request: 1` (`403 csrf` otherwise). The
+  browser client adds it.
 - **Rate limits:** first-run setup, Admin and member sign-in and both password changes allow `rateLimits.*` requests
   per client address (10 per 15 minutes by default, each route counted separately); then `429 rate_limited`.
+  `POST /api/quiz/check` allows `rateLimits.quizChecks` (600 per 15 minutes by default).
 - **Roles:** a Player plays and keeps a score history; an Editor also writes questions; a Moderator also reviews
   them and manages categories. A member route the role does not allow answers `403 forbidden`.
 
@@ -158,7 +160,8 @@ twice adds nothing. The audit log records the action, the files and the counts, 
 | `GET /api/health` | `{ "status": "ok" }` when the server and its database answer (SRV-11) |
 | `GET /api/settings/public` | The settings the player UI needs: `siteTitle`, `supportUrl`, `quizShortLength`, `quizLongLength`, `iam` (`{ signIn }`: AGT sign-in is on and configured, spec IAM-1), `agtSignIn` (the same value; **deprecated** since 3.0.0, removed in 4.0.0: read `iam.signIn`) and `ranked` (`ranked.enabled`, #66) (CFG-10). `leaderboards` was removed in 3.0.0 (#96) |
 | `GET /api/categories` | Every category, `[{ id, shortName, name, description, priority, questionCount }]`, lower `priority` first, then by name; `questionCount` counts approved questions. A plain array (API-8) |
-| `GET /api/categories/{id}/quiz?length=short\|long\|all` | A random quiz: `{ category, length, questions, attempt }`, with `quiz.shortLength`, `quiz.longLength` or all approved questions (fewer when the category has fewer). Each question is `{ id, prompt, choices: [{ id, text }], correctChoiceIds, authorCredit }`, choices shuffled anew for every quiz (each keeps its ID); more than one correct choice makes it a multi-answer question. `attempt` is `{ id, token, expiresAt }`, the signed attempt a member's result sends back (#45). An unknown or malformed `id` answers `404 not_found` |
+| `GET /api/categories/{id}/quiz?length=short\|long\|all` | A random quiz: `{ category, length, questions, attempt }`, with `quiz.shortLength`, `quiz.longLength` or all approved questions (fewer when the category has fewer). Each question is `{ id, prompt, choices: [{ id, text }], multiAnswer, authorCredit }`, choices shuffled anew for every quiz (each keeps its ID); `multiAnswer` is true when more than one choice is correct. Since 3.0.0 there is no answer key (`correctChoiceIds` was removed, #98): check each answer with `POST /api/quiz/check`. `attempt` is `{ id, token, expiresAt }`, the signed attempt the check and a member's result take (#45). An unknown or malformed `id` answers `404 not_found` |
+| `POST /api/quiz/check` | `{ attemptToken, questionId, answer: { choiceIds } }`: checks one answer of a drawn quiz (#98), for visitors and members alike; `200 { questionId, correct, correctChoiceIds }`. Empty `choiceIds`, or a choice the question does not have, counts as wrong. Needs the CSRF header, writes nothing (so no ALTCHA, ALT-1), and is limited by `rateLimits.quizChecks`. `400 attempt_invalid` (`params.reason` `invalid` or `expired`) for a token this server did not sign or one older than a day; `404 not_found` for a question that is not an approved question of the attempt's category (unapproved, moved or deleted since the draw: the player UI counts it as withdrawn) |
 | `GET /api/setup/status` | `{ adminExists, setupPasswordConfigured }` (AUTH-5) |
 | `POST /api/setup` | `{ setupPassword, username, password }`: creates the Admin with `AGT_TRIVIA_SETUP_PASSWORD` and signs it in; `201 { username }` |
 | `POST /api/admin/login` | `{ username, password }`: signs the Admin in; `200 { username }` |
@@ -283,6 +286,7 @@ whose prompt has more than 15 words gets `too_many_words` (`{ max, count }`) on 
 
 ## Public data
 
-Public routes return only the fields their schemas list (API-3). The quiz includes the correct answers, as the 1.x
-published sheet did: anonymous play is graded in the browser and writes nothing. Questions that are not approved,
+Public routes return only the fields their schemas list (API-3). Since 3.0.0 the quiz carries no answer key: each
+answer is checked by `POST /api/quiz/check` once the player locks it, which returns the correct answers then (#98).
+Playing writes nothing. Questions that are not approved,
 review notes and the members who wrote or approved a question are never public.

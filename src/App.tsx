@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { CategoryStats, MemberSession, PublicCategory, PublicQuiz, PublicSettings, QuizLength } from './lib/api';
-import { getMemberSession, getMemberStats, getPublicSettings, getQuestionCounts, getQuiz, listCategories } from './lib/playerApi';
+import { checkAnswer, getMemberSession, getMemberStats, getPublicSettings, getQuestionCounts, getQuiz, listCategories } from './lib/playerApi';
 import { canAuthor } from './lib/questionRules';
-import { choose, isFinished, isInProgress, lockAnswer, nextQuestion, startSession, type QuizSession } from './lib/quizSession';
+import { choose, currentQuestion, isFinished, isInProgress, lockAnswer, nextQuestion, startSession, type QuizSession } from './lib/quizSession';
 import { categoryParam, findCategory, pageParam, searchForPage, searchWithCategory, type Page } from './lib/routes';
 import { COMMON_TRANSLATIONS, formatTranslation } from './translations';
 import { CategoryList } from './components/CategoryList';
@@ -203,6 +203,16 @@ export function App() {
     current?.status === 'playing' ? { ...current, session: change(current.session) } : current
   ));
 
+  /** #98: the server checks the answer; it is locked only once the check is back, and only in the same quiz. Throws when the check fails. */
+  async function lockCurrent(attemptId: string, attemptToken: string, session: QuizSession) {
+    const question = currentQuestion(session);
+    if (!question || session.locked || !session.selected.length) return;
+    const check = await checkAnswer(attemptToken, question.id, session.selected);
+    setPlay((current) => (
+      current?.status === 'playing' && current.quiz.attempt.id === attemptId ? { ...current, session: lockAnswer(current.session, check) } : current
+    ));
+  }
+
   let content;
   if (!allowedPage || (page !== null && page !== 'login' && page !== 'board' && member === undefined)) {
     content = <LoadState message={t.common.loading} />;
@@ -272,7 +282,7 @@ export function App() {
           session={play.session}
           reportable={Boolean(member)}
           onChoose={(choiceId, checked) => update((session) => choose(session, choiceId, checked))}
-          onLock={() => update(lockAnswer)}
+          onLock={() => lockCurrent(play.quiz.attempt.id, play.quiz.attempt.token, play.session)}
           onNext={() => update(nextQuestion)}
         />
       </>

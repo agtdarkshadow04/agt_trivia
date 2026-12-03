@@ -4,10 +4,11 @@ import { after, before, describe, it } from 'node:test';
 import type { FastifyInstance } from 'fastify';
 import { buildApp } from '../app.js';
 import { withDataWrite } from '../dataWrite.js';
-import { publicQuiz } from '../quizRoutes.js';
+import { checkAnswer, publicQuiz } from '../quizRoutes.js';
+import { ATTEMPT_TTL_MS } from '../attempts.js';
 import { categoryConflicts, getCategory, insertCategory, listCategories } from '../repository/categories.js';
 import { approvedQuestions, getQuestion, insertQuestion } from '../repository/questions.js';
-import { adminCookie, sampleQuestion, seedQuiz, testContext } from './helpers.js';
+import { adminCookie, sampleQuestion, seedQuiz, testContext, totalChanges } from './helpers.js';
 
 /** Categories and questions (#15): the tables, the repository and the public quiz reads. */
 
@@ -142,15 +143,16 @@ describe('the public quiz reads (API-3)', () => {
       id: stored.id,
       prompt: stored.prompt,
       choices: stored.choices.map((choice) => ({ id: choice.id, text: choice.text })).sort(byId),
-      correctChoiceIds: [stored.choices[0].id],
+      multiAnswer: false,
       authorCredit: null,
     });
-    for (const secret of ['secret note', '11111111-1111-4111-8111-111111111111', 'Hidden', 'reviewNote', 'status', 'createdBy']) {
+    // #98: no answer key until an answer is checked.
+    for (const secret of ['correctChoiceIds', 'isCorrect', 'secret note', '11111111-1111-4111-8111-111111111111', 'Hidden', 'reviewNote', 'status', 'createdBy']) {
       assert.doesNotMatch(response.body, new RegExp(secret));
     }
   });
 
-  it('gives a multi-answer question every correct choice', async () => {
+  it('marks a multi-answer question as one, without saying which choices are correct', async () => {
     const question = await withDataWrite(context.operations, () => insertQuestion(context.db, {
       ...sampleQuestion(seeded.category.id, 'Gas giants?'),
       authorCredit: 'A traveller',
@@ -159,7 +161,8 @@ describe('the public quiz reads (API-3)', () => {
     const quiz = (await app.inject(`/api/categories/${seeded.category.id}/quiz?length=all`)).json();
     const served = quiz.questions.find((entry: { id: string }) => entry.id === question.id);
     assert.deepEqual(served.choices.map((choice: { text: string }) => choice.text).sort(), ['Jupiter', 'Mars', 'Saturn']);
-    assert.deepEqual([...served.correctChoiceIds].sort(), [question.choices[0].id, question.choices[2].id].sort());
+    assert.equal(served.multiAnswer, true);
+    assert.equal('correctChoiceIds' in served, false);
     assert.equal(served.authorCredit, 'A traveller');
   });
 
@@ -170,7 +173,7 @@ describe('the public quiz reads (API-3)', () => {
     assert.equal(publicQuiz(context, seeded.category.id, 'all').questions.length, 5);
   });
 
-  it('shuffles the choices anew for every quiz, keeping their IDs and the correct ones (#41)', async () => {
+  it('shuffles the choices anew for every quiz, keeping their IDs (#41)', async () => {
     const question = await withDataWrite(context.operations, () => insertQuestion(context.db, {
       ...sampleQuestion(seeded.category.id, 'Which comes first?'),
       choices: [{ text: 'One', isCorrect: true }, { text: 'Two', isCorrect: false }, { text: 'Three', isCorrect: false }, { text: 'Four', isCorrect: false }],
@@ -182,7 +185,6 @@ describe('the public quiz reads (API-3)', () => {
     assert.notDeepEqual(shuffled.choices, stored);
     shuffled.choices.forEach((choice, index) => assert.notEqual(choice.id, stored[index].id));
     assert.deepEqual([...shuffled.choices].sort((a, b) => a.id.localeCompare(b.id)), [...stored].sort((a, b) => a.id.localeCompare(b.id)));
-    assert.deepEqual(shuffled.correctChoiceIds, [question.choices[0].id]);
     // Different draws give different orders.
     assert.notDeepEqual(served(() => 0).choices, served(() => 0.999).choices);
   });
@@ -207,6 +209,131 @@ describe('the public quiz reads (API-3)', () => {
     const paths = (await app.inject('/api/openapi.json')).json().paths;
     assert.deepEqual(paths['/api/categories'].get.security, []);
     assert.deepEqual(paths['/api/categories/{id}/quiz'].get.security, []);
+  });
+});
+
+describe('checking a practice answer on the server (#98)', () => {
+  const context = testContext('rateLimits:\n  quizChecks: { max: 30, windowMinutes: 15 }\n');
+  let app: FastifyInstance;
+  let seeded: Awaited<ReturnType<typeof seedQuiz>>;
+  let other: Awaited<ReturnType<typeof seedQuiz>>;
+  before(async () => {
+    app = buildApp(context);
+    await app.ready();
+    seeded = await seedQuiz(context, 3);
+    other = await seedQuiz(context, 1, { shortName: 'other', name: 'Other' });
+  });
+  after(async () => { await app.close(); context.close(); });
+
+  const csrf = { 'x-agt-request': '1' };
+  const draw = (categoryId = seeded.category.id) => publicQuiz(context, categoryId, 'all');
+  const check = (payload: object, headers: Record<string, string> = csrf) => app.inject({ method: 'POST', url: '/api/quiz/check', headers, payload });
+  const right = (questionId: string) => getQuestion(context.db, questionId)!.choices.filter((choice) => choice.isCorrect).map((choice) => choice.id);
+  const wrong = (questionId: string) => getQuestion(context.db, questionId)!.choices.filter((choice) => !choice.isCorrect).map((choice) => choice.id);
+
+  it('says whether the answer was right and gives the correct answers, to visitors, writing nothing', async () => {
+    const quiz = draw();
+    const [first] = quiz.questions;
+    const before = totalChanges(context);
+    const correct = await check({ attemptToken: quiz.attempt.token, questionId: first.id, answer: { choiceIds: right(first.id) } });
+    assert.equal(correct.statusCode, 200, correct.body);
+    assert.deepEqual(correct.json(), { questionId: first.id, correct: true, correctChoiceIds: right(first.id) });
+    const incorrect = await check({ attemptToken: quiz.attempt.token, questionId: first.id.toUpperCase(), answer: { choiceIds: wrong(first.id).map((id) => id.toUpperCase()) } });
+    assert.deepEqual(incorrect.json(), { questionId: first.id, correct: false, correctChoiceIds: right(first.id) });
+    const empty = await check({ attemptToken: quiz.attempt.token, questionId: first.id, answer: { choiceIds: [] } });
+    assert.equal(empty.json().correct, false);
+    assert.equal(totalChanges(context), before, 'a check writes nothing (BAK-8)');
+  });
+
+  it('needs every correct answer of a multi-answer question and nothing else', async () => {
+    const question = await withDataWrite(context.operations, () => insertQuestion(context.db, {
+      ...sampleQuestion(seeded.category.id, 'Gas giants?'),
+      choices: [{ text: 'Jupiter', isCorrect: true }, { text: 'Mars', isCorrect: false }, { text: 'Saturn', isCorrect: true }],
+    }));
+    const quiz = draw();
+    const [jupiter, mars, saturn] = question.choices.map((choice) => choice.id);
+    const result = async (choiceIds: string[]) => (await check({ attemptToken: quiz.attempt.token, questionId: question.id, answer: { choiceIds } })).json();
+    assert.equal((await result([jupiter])).correct, false);
+    assert.equal((await result([jupiter, saturn, mars])).correct, false);
+    const full = await result([saturn, jupiter]);
+    assert.equal(full.correct, true);
+    assert.deepEqual([...full.correctChoiceIds].sort(), [jupiter, saturn].sort());
+  });
+
+  it('needs the CSRF header and a token this server signed that has not expired', async () => {
+    const quiz = draw();
+    const [first] = quiz.questions;
+    const body = { attemptToken: quiz.attempt.token, questionId: first.id, answer: { choiceIds: right(first.id) } };
+    const withoutHeader = await check(body, {});
+    assert.equal(withoutHeader.statusCode, 403);
+    assert.equal(withoutHeader.json().error, 'csrf');
+    const [version, payload, signature] = quiz.attempt.token.split('.');
+    for (const attemptToken of ['', 'nonsense', `${version}.${payload}.${signature.slice(0, -2)}AA`, `v0.${payload}.${signature}`]) {
+      const response = await check({ ...body, attemptToken });
+      assert.equal(response.statusCode, 400, attemptToken);
+      assert.deepEqual([response.json().error, response.json().params?.reason], ['attempt_invalid', 'invalid']);
+    }
+    assert.throws(
+      () => checkAnswer(context, body, new Date(Date.now() + ATTEMPT_TTL_MS + 60_000)),
+      (error: { statusCode: number; error: string; params: { reason: string } }) => error.statusCode === 400 && error.error === 'attempt_invalid' && error.params.reason === 'expired',
+    );
+  });
+
+  it('refuses questions of another category, unknown questions and questions no longer approved', async () => {
+    const quiz = draw();
+    const foreign = other.questions[0];
+    for (const questionId of [foreign.id, seeded.hidden[1].id, randomUUID(), 'not-a-uuid']) {
+      const response = await check({ attemptToken: quiz.attempt.token, questionId, answer: { choiceIds: [] } });
+      assert.equal(response.statusCode, 404, questionId);
+      assert.equal(response.json().error, 'not_found');
+    }
+    const [first] = quiz.questions;
+    await withDataWrite(context.operations, () => context.db.connection.prepare("UPDATE questions SET status = 'pending' WHERE id = ?").run(first.id));
+    try {
+      const unapproved = await check({ attemptToken: quiz.attempt.token, questionId: first.id, answer: { choiceIds: right(first.id) } });
+      assert.equal(unapproved.statusCode, 404, 'unapproved since the draw');
+    } finally {
+      await withDataWrite(context.operations, () => context.db.connection.prepare("UPDATE questions SET status = 'approved' WHERE id = ?").run(first.id));
+    }
+  });
+
+  it('accepts only the declared body (API-10)', async () => {
+    const quiz = draw();
+    const [first] = quiz.questions;
+    for (const payload of [
+      { attemptToken: quiz.attempt.token, questionId: first.id },
+      { attemptToken: quiz.attempt.token, questionId: first.id, answer: { choiceIds: [] }, extra: 1 },
+      { attemptToken: quiz.attempt.token, questionId: first.id, answer: { choiceIds: [], text: 'Jupiter' } },
+      { attemptToken: quiz.attempt.token, questionId: first.id, answer: { choiceIds: Array.from({ length: 5 }, () => randomUUID()) } },
+    ]) assert.equal((await check(payload)).statusCode, 400, JSON.stringify(payload));
+  });
+
+  it('audits each check with its question, never the answer (LOG-11, LOG-14)', async () => {
+    const quiz = draw();
+    const [first] = quiz.questions;
+    await check({ attemptToken: quiz.attempt.token, questionId: first.id, answer: { choiceIds: right(first.id) } });
+    const entry = context.logs.listAudit({}, null, 500).find((candidate) => candidate.action === 'checkQuizAnswer' && candidate.targetId === first.id)!;
+    assert.equal(entry.actorType, 'anonymous');
+    assert.equal(entry.targetType, 'question');
+    assert.doesNotMatch(JSON.stringify(entry), new RegExp(right(first.id)[0]));
+    assert.doesNotMatch(JSON.stringify(entry), new RegExp(quiz.attempt.token.split('.')[2]));
+  });
+
+  it('is rate limited per client address by rateLimits.quizChecks (SEC-7)', async () => {
+    const quiz = draw();
+    const [first] = quiz.questions;
+    let response;
+    for (let index = 0; index < 40; index += 1) {
+      response = await check({ attemptToken: quiz.attempt.token, questionId: first.id, answer: { choiceIds: [] } });
+      if (response.statusCode === 429) break;
+    }
+    assert.equal(response!.statusCode, 429);
+    assert.equal(response!.json().error, 'rate_limited');
+  });
+
+  it('is public in the OpenAPI document (API-11)', async () => {
+    const paths = (await app.inject('/api/openapi.json')).json().paths;
+    assert.ok(paths['/api/quiz/check'].post);
   });
 });
 

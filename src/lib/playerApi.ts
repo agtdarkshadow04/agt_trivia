@@ -1,4 +1,4 @@
-import type { CategoryBody, CategoryStats, MyRanked, RankedLeaderboard, RankedQuestion, RankedRun, ManagedCategory, QuizResultRecord, MemberQuestion, MemberQuestionStatus, MemberSession, PublicCategory, PublicQuiz, PublicSettings, QuestionBody, QuestionCounts, QuestionPage, QuestionReport, QuizLength } from './api.js';
+import type { AnswerCheck, CategoryBody, CategoryStats, MyRanked, RankedLeaderboard, RankedQuestion, RankedRun, ManagedCategory, QuizResultRecord, MemberQuestion, MemberQuestionStatus, MemberSession, PublicCategory, PublicQuiz, PublicSettings, QuestionBody, QuestionCounts, QuestionPage, QuestionReport, QuizLength } from './api.js';
 import type { FieldError } from './errors.js';
 import { ApiError, apiRequest } from './client.js';
 
@@ -7,6 +7,19 @@ import { ApiError, apiRequest } from './client.js';
 export const getPublicSettings = () => apiRequest<PublicSettings>('/api/settings/public');
 
 export const listCategories = () => apiRequest<PublicCategory[]>('/api/categories');
+
+/**
+ * Checks one practice answer on the server (#98); `withdrawn` when the server
+ * no longer has the question in this quiz (unapproved, moved or deleted).
+ */
+export async function checkAnswer(attemptToken: string, questionId: string, choiceIds: readonly string[]): Promise<AnswerCheck | 'withdrawn'> {
+  try {
+    return await apiRequest<AnswerCheck>('/api/quiz/check', { method: 'POST', body: { attemptToken, questionId, answer: { choiceIds } } });
+  } catch (cause) {
+    if (cause instanceof ApiError && cause.status === 404 && cause.code === 'not_found') return 'withdrawn';
+    throw cause;
+  }
+}
 
 export const getQuiz = (categoryId: string, length: QuizLength) => (
   apiRequest<PublicQuiz>(`/api/categories/${encodeURIComponent(categoryId)}/quiz?length=${length}`)
@@ -114,7 +127,7 @@ export const deleteCategory = (id: string, version: number) => (
 export const saveResult = (categoryId: string, length: QuizLength, attemptToken: string, answers: readonly { questionId: string; choiceIds: readonly string[] }[]) => (
   apiRequest<{ result: QuizResultRecord; skippedQuestionIds: string[]; notices: FieldError[] }>('/api/member/results', {
     method: 'POST',
-    body: { categoryId, length, attemptToken, answers },
+    body: { categoryId, length, attemptToken, answers: answers.map(({ questionId, choiceIds }) => ({ questionId, choiceIds })) },
   })
 );
 
