@@ -445,6 +445,7 @@ A question has one of these types:
 | **Number** | The answer, an optional tolerance (±) and an optional unit | Type a number with their own decimal separator; a wrong one shows the range that counts |
 | **Short answer** | 1 to 10 accepted answers | Type the answer |
 | **Fill in the blank** | A question with one blank, `___`, and 1 to 10 accepted answers | Type the missing words in the blank |
+| **Ordering** | 3 to 6 items, in the right order | Put the shuffled items in order with Move up and Move down, or by dragging; a wrong order shows which items were in the right place |
 
 A typed answer counts when it matches an accepted one, whatever its case, accents, apostrophes, punctuation or a
 leading "the", "a" or "an"; numbers count as digits or words, and one typo is allowed from 6 letters, two from 10

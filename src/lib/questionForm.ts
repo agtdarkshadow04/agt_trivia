@@ -25,6 +25,8 @@ export interface QuestionDraft {
   numericUnit: string;
   /** Short answer and Fill in the blank (#102): the answers that count, as typed. */
   acceptedAnswers: string[];
+  /** Ordering (#103): the items, in the right order. */
+  items: string[];
   authorCredit: string;
 }
 
@@ -32,7 +34,7 @@ export interface QuestionDraft {
 export function emptyDraft(categoryId = '', authorCredit = ''): QuestionDraft {
   return {
     categoryId, prompt: '', type: 'choice', choices: [{ text: '', isCorrect: true }, { text: '', isCorrect: false }],
-    isTrue: true, numericAnswer: '', numericTolerance: '', numericUnit: '', acceptedAnswers: [''], authorCredit,
+    isTrue: true, numericAnswer: '', numericTolerance: '', numericUnit: '', acceptedAnswers: [''], items: ['', '', ''], authorCredit,
   };
 }
 
@@ -48,6 +50,7 @@ export function draftFromQuestion(question: MemberQuestion, decimal: string): Qu
     numericTolerance: question.numeric?.tolerance ? numberInputText(question.numeric.tolerance, decimal) : '',
     numericUnit: question.numeric?.unit ?? '',
     acceptedAnswers: question.acceptedAnswers.length ? [...question.acceptedAnswers] : empty.acceptedAnswers,
+    items: question.items.length ? [...question.items] : empty.items,
   };
 }
 
@@ -73,6 +76,8 @@ function typeFields(draft: QuestionDraft, decimal: string): Omit<QuestionInput, 
     case 'short_answer':
     case 'fill_blank':
       return { type: draft.type, acceptedAnswers: [...draft.acceptedAnswers] };
+    case 'ordering':
+      return { type: 'ordering', items: [...draft.items] };
     default:
       return { type: draft.type, choices: draft.choices.map(({ text, isCorrect }) => ({ text, isCorrect })) };
   }
@@ -119,6 +124,14 @@ export function canAddAcceptedAnswer(draft: QuestionDraft) {
 
 export function canRemoveAcceptedAnswer(draft: QuestionDraft) {
   return draft.acceptedAnswers.length > questionLimits.acceptedAnswers.min;
+}
+
+export function canAddItem(draft: QuestionDraft) {
+  return draft.items.length < questionLimits.items.max;
+}
+
+export function canRemoveItem(draft: QuestionDraft) {
+  return draft.items.length > questionLimits.items.min;
 }
 
 /** A, B, C, D: the letters players see before the answers. */

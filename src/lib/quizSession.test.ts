@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import type { AnswerCheck, PublicQuestion } from './api.js';
 import { isCorrectSelection } from './quiz.js';
-import { answerOf, choiceState, choose, currentQuestion, lastAnswer, isFinished, isInProgress, isMultiAnswer, lockAnswer, nextQuestion, quizResult, reviewAnswers, shortcutIndex, shortcutKeys, startSession, typeAnswer, typedAnswer, type QuizSession } from './quizSession.js';
+import { answerOf, choiceState, choose, currentQuestion, isChoiceType, itemPlacement, lastAnswer, moveInList, moveItem, isFinished, isInProgress, isMultiAnswer, lockAnswer, nextQuestion, quizResult, reviewAnswers, shortcutIndex, shortcutKeys, startSession, typeAnswer, typedAnswer, type QuizSession } from './quizSession.js';
 
 const single: PublicQuestion = {
   id: 'q1', type: 'choice', prompt: 'Largest planet?', authorCredit: null, matches: [], unit: '',
@@ -32,7 +32,7 @@ function lock(session: QuizSession) {
   return currentQuestion(session) && answer ? lockAnswer(session, answer, checkOf(session)) : session;
 }
 /** The review fields of a choice question (#101). */
-const choiceReview = { type: 'choice', number: null, correctNumber: null, unit: '', text: null, accepted: [] };
+const choiceReview = { type: 'choice', number: null, correctNumber: null, unit: '', text: null, accepted: [], order: [], correctOrder: [] };
 const outcome = (session: QuizSession) => lastAnswer(session)?.outcome;
 
 describe('answer shortcuts (#68)', () => {
@@ -242,7 +242,7 @@ describe('True/False and Numeric questions (#101)', () => {
     assert.equal(typeAnswer(session, '11').typed, '10', 'a locked answer stays');
     assert.equal(outcome(session), 'wrong');
     assert.deepEqual(reviewAnswers(session)[0], {
-      questionId: 'num', type: 'numeric', prompt: 'Gravity?', chosen: [], correct: [], number: 10, correctNumber: { answer: 9.8, tolerance: 0.1 }, unit: 'm/s²', text: null, accepted: [], outcome: 'wrong',
+      questionId: 'num', type: 'numeric', prompt: 'Gravity?', chosen: [], correct: [], number: 10, correctNumber: { answer: 9.8, tolerance: 0.1 }, unit: 'm/s²', text: null, accepted: [], order: [], correctOrder: [], outcome: 'wrong',
     });
     assert.equal(nextQuestion(session).typed, '');
   });
@@ -269,7 +269,53 @@ describe('Short answer and Fill in the blank questions (#102)', () => {
     session = lockAnswer(session, { text: 'Atlantis' }, { ...noKey, questionId: 'fb', correct: false, correctChoiceIds: [], acceptedAnswers: ['Atlas', 'The Atlas'] });
     assert.deepEqual(reviewAnswers(session)[0], {
       questionId: 'fb', type: 'fill_blank', prompt: 'The ___ guides.', chosen: [], correct: [], number: null, correctNumber: null, unit: '',
-      text: 'Atlantis', accepted: ['Atlas', 'The Atlas'], outcome: 'wrong',
+      text: 'Atlantis', accepted: ['Atlas', 'The Atlas'], order: [], correctOrder: [], outcome: 'wrong',
     });
+  });
+});
+
+describe('Ordering questions (#103)', () => {
+  const ordering: PublicQuestion = {
+    id: 'ord', type: 'ordering', prompt: 'Oldest first?', authorCredit: null, matches: [], unit: '', multiAnswer: false,
+    choices: [{ id: 'c', text: 'Third' }, { id: 'a', text: 'First' }, { id: 'b', text: 'Second' }],
+  };
+  const key = { ...noKey, questionId: 'ord', correctChoiceIds: [], correctOrder: ['a', 'b', 'c'] };
+
+  it('moves an item within a list, leaving the list as it was for a move out of range', () => {
+    assert.deepEqual(moveInList(['a', 'b', 'c'], 0, 2), ['b', 'c', 'a']);
+    assert.deepEqual(moveInList(['a', 'b', 'c'], 2, 1), ['a', 'c', 'b']);
+    assert.deepEqual(moveInList(['a', 'b', 'c'], 0, -1), ['a', 'b', 'c']);
+    assert.deepEqual(moveInList(['a', 'b', 'c'], 3, 0), ['a', 'b', 'c']);
+  });
+
+  it('starts with the items as drawn, which is always an answer, and moves them until locked', () => {
+    let session = startSession([ordering, ordering]);
+    assert.deepEqual(session.order, ['c', 'a', 'b']);
+    assert.deepEqual(answerOf(session, '.'), { order: ['c', 'a', 'b'] });
+    session = moveItem(session, 'c', 2);
+    assert.deepEqual(answerOf(session, '.'), { order: ['a', 'b', 'c'] });
+    assert.deepEqual(moveItem(session, 'zz', 0).order, ['a', 'b', 'c'], 'an unknown item changes nothing');
+    session = lockAnswer(session, { order: ['a', 'b', 'c'] }, { ...key, correct: true });
+    assert.deepEqual(moveItem(session, 'a', 2).order, ['a', 'b', 'c'], 'a locked answer stays');
+    assert.equal(outcome(session), 'correct');
+    assert.deepEqual(nextQuestion(session).order, ['c', 'a', 'b'], 'the next question starts as drawn');
+  });
+
+  it('says which items are in the right place once locked, and where the others belong', () => {
+    let session = moveItem(startSession([ordering]), 'a', 0);
+    assert.equal(itemPlacement(session, 'a'), null, 'nothing before the answer is locked');
+    session = lockAnswer(session, { order: ['a', 'c', 'b'] }, { ...key, correct: false });
+    assert.deepEqual(itemPlacement(session, 'a'), { right: true, position: 0 });
+    assert.deepEqual(itemPlacement(session, 'c'), { right: false, position: 2 });
+    assert.deepEqual(itemPlacement(session, 'b'), { right: false, position: 1 });
+    assert.equal(outcome(session), 'wrong');
+    assert.deepEqual(reviewAnswers(session)[0], {
+      questionId: 'ord', type: 'ordering', prompt: 'Oldest first?', chosen: [], correct: [], number: null, correctNumber: null, unit: '',
+      text: null, accepted: [], order: ['First', 'Third', 'Second'], correctOrder: ['First', 'Second', 'Third'], outcome: 'wrong',
+    });
+  });
+
+  it('keeps choice shortcuts to choice questions', () => {
+    assert.equal(isChoiceType('ordering'), false);
   });
 });

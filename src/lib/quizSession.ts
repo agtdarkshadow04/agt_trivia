@@ -30,6 +30,8 @@ export interface QuizSession {
   selected: readonly string[];
   /** What the player typed for a Numeric (#101), Short answer or Fill in the blank question (#102), as typed. */
   typed: string;
+  /** An Ordering question's item IDs in the player's order (#103), starting as drawn. */
+  order: readonly string[];
   /** The answer is locked and its feedback shown. */
   locked: boolean;
   score: number;
@@ -37,8 +39,35 @@ export interface QuizSession {
   answers: readonly LockedAnswer[];
 }
 
+/** The order an Ordering question starts in: its items as drawn, which is never the right order (#103). */
+function startOrder(question: PublicQuestion | undefined): string[] {
+  return question?.type === 'ordering' ? question.choices.map((choice) => choice.id) : [];
+}
+
 export function startSession(questions: readonly PublicQuestion[]): QuizSession {
-  return { questions, index: 0, selected: [], typed: '', locked: false, score: 0, answers: [] };
+  return { questions, index: 0, selected: [], typed: '', order: startOrder(questions[0]), locked: false, score: 0, answers: [] };
+}
+
+/** `list` with the entry at `from` moved to `to`; the same list when either is out of range. */
+export function moveInList<T>(list: readonly T[], from: number, to: number): T[] {
+  if (from < 0 || from >= list.length || to < 0 || to >= list.length || from === to) return [...list];
+  const next = [...list];
+  const [entry] = next.splice(from, 1);
+  next.splice(to, 0, entry);
+  return next;
+}
+
+/**
+ * Moves an Ordering question's item to position `to` (0-based), by the Move
+ * up and Move down buttons or a drag (#103). Nothing changes once the answer
+ * is locked, or for an item or position the question does not have.
+ */
+export function moveItem(session: QuizSession, itemId: string, to: number): QuizSession {
+  const question = currentQuestion(session);
+  if (!question || session.locked || question.type !== 'ordering') return session;
+  const from = session.order.indexOf(itemId);
+  if (from < 0 || to < 0 || to >= session.order.length || from === to) return session;
+  return { ...session, order: moveInList(session.order, from, to) };
 }
 
 /** More than one correct choice: players pick every correct answer (checkboxes). */
@@ -135,6 +164,7 @@ export function answerOf(session: QuizSession, decimal: string): PlayerAnswer | 
   const question = currentQuestion(session);
   if (!question) return null;
   if (isChoiceType(question.type)) return session.selected.length ? { choiceIds: [...session.selected] } : null;
+  if (question.type === 'ordering') return { order: [...session.order] };
   return typedAnswer(question.type, session.typed, decimal);
 }
 
@@ -164,7 +194,7 @@ export function lockAnswer(session: QuizSession, answer: PlayerAnswer, check: An
 /** Moves on after the feedback: the next question, or the results after the last one. */
 export function nextQuestion(session: QuizSession): QuizSession {
   if (!session.locked) return session;
-  return { ...session, index: session.index + 1, selected: [], typed: '', locked: false };
+  return { ...session, index: session.index + 1, selected: [], typed: '', order: startOrder(session.questions[session.index + 1]), locked: false };
 }
 
 /** How a choice is shown once the answer is locked; null before. */
@@ -178,6 +208,19 @@ export function choiceState(session: QuizSession, choiceId: string): ChoiceState
   const chosen = session.selected.includes(choiceId);
   if (correct) return chosen ? 'correct-chosen' : 'correct-missed';
   return chosen ? 'wrong-chosen' : 'other';
+}
+
+/**
+ * Where an Ordering item stands once the answer is locked (#103): whether it
+ * is in its right place, and that place (0-based); null before, or for a
+ * withdrawn question.
+ */
+export function itemPlacement(session: QuizSession, itemId: string): { right: boolean; position: number } | null {
+  const answer = lastAnswer(session);
+  if (!answer || !answer.key) return null;
+  const position = answer.key.correctOrder.indexOf(itemId);
+  if (position < 0) return null;
+  return { right: session.order[position] === itemId, position };
 }
 
 export interface QuizResult {
@@ -209,6 +252,9 @@ export interface ReviewItem {
   /** Short answer and Fill in the blank (#102): the text given, and the answers that count. */
   text: string | null;
   accepted: string[];
+  /** Ordering (#103): the items' texts in the order given, and in the right order. */
+  order: string[];
+  correctOrder: string[];
   outcome: AnswerOutcome;
 }
 
@@ -222,6 +268,7 @@ export function reviewAnswers(session: QuizSession): ReviewItem[] {
     const question = session.questions.find((candidate) => candidate.id === answer.questionId);
     if (!question) return [];
     const texts = (ids: readonly string[]) => question.choices.filter((choice) => ids.includes(choice.id)).map((choice) => choice.text);
+    const inOrder = (ids: readonly string[]) => ids.flatMap((id) => question.choices.find((choice) => choice.id === id)?.text ?? []);
     const key = answer.key;
     return [{
       questionId: question.id,
@@ -234,6 +281,8 @@ export function reviewAnswers(session: QuizSession): ReviewItem[] {
       unit: question.unit,
       text: answer.answer.text ?? null,
       accepted: key?.acceptedAnswers ?? [],
+      order: inOrder(answer.answer.order ?? []),
+      correctOrder: inOrder(key?.correctOrder ?? []),
       outcome: answer.outcome,
     }];
   });

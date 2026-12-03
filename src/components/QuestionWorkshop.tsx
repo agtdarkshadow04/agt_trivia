@@ -5,7 +5,8 @@ import { fieldErrorText, type FieldError } from '../lib/errors';
 import { changeQuestionStatus, createQuestion, deleteQuestion, listQuestions, rejectQuestion, replaceQuestion } from '../lib/playerApi';
 import { AVAILABLE_QUESTION_TYPES, type QuestionType } from '../lib/questionTypes';
 import { parseNumberInput } from '../lib/numberInput';
-import { canAddAcceptedAnswer, canAddChoice, canRemoveAcceptedAnswer, canRemoveChoice, choiceLetter, draftBody, draftErrors, draftFromQuestion, emptyDraft, type QuestionDraft } from '../lib/questionForm';
+import { moveInList } from '../lib/quizSession';
+import { canAddAcceptedAnswer, canAddChoice, canAddItem, canRemoveAcceptedAnswer, canRemoveChoice, canRemoveItem, choiceLetter, draftBody, draftErrors, draftFromQuestion, emptyDraft, type QuestionDraft } from '../lib/questionForm';
 import { allowedQuestionActions, canChangeCredit, defaultCredit, type QuestionAction } from '../lib/questionRules';
 import { errorsOf, questionLimits, questionNotices, reviewNoteError } from '../lib/validation';
 import { formatTranslation } from '../translations';
@@ -14,7 +15,7 @@ import { BlankedPrompt, isTextType, useAcceptedText, useChoiceText, useNumericKe
 import { ConfirmDialog, Dialog } from './Dialog';
 import { formErrors, noFormErrors, SelectField, TextAreaField, TextField } from './Field';
 import { useI18n } from './I18n';
-import { ArrowLeftIcon, CheckCircleIcon, PencilIcon, PlusIcon, RotateCcwIcon, SendIcon, TrashIcon, XCircleIcon } from './Icons';
+import { ArrowDownIcon, ArrowLeftIcon, ArrowUpIcon, CheckCircleIcon, PencilIcon, PlusIcon, RotateCcwIcon, SendIcon, TrashIcon, XCircleIcon } from './Icons';
 import { ReportsPanel } from './QuestionReports';
 import { useViewHeading } from './useViewHeading';
 
@@ -59,6 +60,7 @@ function QuestionPreview({ draft, credit, categoryName }: { draft: QuestionDraft
   const acceptedText = useAcceptedText();
   const prompt = draft.prompt.trim();
   const accepted = draft.acceptedAnswers.map((text) => text.trim()).filter(Boolean);
+  const items = draft.items.map((text) => text.trim()).filter(Boolean);
   // #101: True/False shows its two fixed answers; Numeric the answer that counts.
   const choices = draft.type === 'true_false'
     ? [{ text: 'True', isCorrect: draft.isTrue }, { text: 'False', isCorrect: !draft.isTrue }]
@@ -73,7 +75,7 @@ function QuestionPreview({ draft, credit, categoryName }: { draft: QuestionDraft
       <div className="quiz-panel">
         {categoryName && <div className="quiz-meta"><span lang="en">{categoryName}</span></div>}
         <p className="selection-hint">
-          {draft.type === 'numeric' ? t.quiz.typeNumber : draft.type === 'short_answer' ? t.quiz.typeAnswer : draft.type === 'fill_blank' ? t.quiz.fillBlank : correct > 1 ? t.quiz.selectAll : t.quiz.selectOne}
+          {draft.type === 'ordering' ? t.quiz.putInOrder : draft.type === 'numeric' ? t.quiz.typeNumber : draft.type === 'short_answer' ? t.quiz.typeAnswer : draft.type === 'fill_blank' ? t.quiz.fillBlank : correct > 1 ? t.quiz.selectAll : t.quiz.selectOne}
         </p>
         <p className="question-prompt preview-prompt" lang="en">{prompt ? (draft.type === 'fill_blank' ? <BlankedPrompt prompt={prompt} /> : prompt) : t.authoring.previewEmpty}</p>
         {isTextType(draft.type) ? (
@@ -81,6 +83,20 @@ function QuestionPreview({ draft, credit, categoryName }: { draft: QuestionDraft
             <CheckCircleIcon />
             <span lang="en">{accepted.length ? acceptedText(accepted) : t.authoring.previewNoAccepted}</span>
           </p>
+        ) : draft.type === 'ordering' ? (
+          // #103: the items in the right order; players get them shuffled.
+          items.length ? (
+            <ol className="answer-list">
+              {items.map((item, index) => (
+                <li key={index}>
+                  <span className="answer answer-correct">
+                    <span className="answer-marker" aria-hidden="true">{index + 1}</span>
+                    <span className="answer-text" lang="en">{item}</span>
+                  </span>
+                </li>
+              ))}
+            </ol>
+          ) : <p className="preview-number">{t.authoring.previewNoItems}</p>
         ) : draft.type === 'numeric' ? (
           <p className="preview-number">
             <CheckCircleIcon />
@@ -130,6 +146,7 @@ function QuestionForm({ member, categories, question, onDone, onBack }: {
   const labels: Record<string, string> = {
     ...Object.fromEntries(draft.choices.map((_, index) => [`choices.${index}`, formatTranslation(t.authoring.answerLabel, { letter: choiceLetter(index) })])),
     ...Object.fromEntries(draft.acceptedAnswers.map((_, index) => [`acceptedAnswers.${index}`, formatTranslation(t.authoring.acceptedLabel, { number: number(index + 1) })])),
+    ...Object.fromEntries(draft.items.map((_, index) => [`items.${index}`, formatTranslation(t.authoring.itemLabel, { number: number(index + 1) })])),
   };
   // #102: "Try an answer" shows whether an answer would count, by the rules the server grades with.
   const [tryText, setTryText] = useState('');
@@ -141,6 +158,10 @@ function QuestionForm({ member, categories, question, onDone, onBack }: {
   const changeAccepted = (index: number, text: string) => setDraft((current) => ({
     ...current,
     acceptedAnswers: current.acceptedAnswers.map((answer, position) => (position === index ? text : answer)),
+  }));
+  const changeItem = (index: number, text: string) => setDraft((current) => ({
+    ...current,
+    items: current.items.map((item, position) => (position === index ? text : item)),
   }));
   const changeChoice = (index: number, update: Partial<QuestionDraft['choices'][number]>) => setDraft((current) => ({
     ...current,
@@ -335,6 +356,72 @@ function QuestionForm({ member, categories, question, onDone, onBack }: {
                 </div>
               </fieldset>
             )}
+            {draft.type === 'ordering' && (
+              <fieldset className="question-choices">
+                <legend>{t.fields.items}</legend>
+                <p className="field-help">{t.authoring.itemsHelp}</p>
+                {errors.fields.items && <p className="field-error">{errors.fields.items}</p>}
+                <ol className="question-choice-list">
+                  {draft.items.map((item, index) => {
+                    const label = formatTranslation(t.authoring.itemLabel, { number: number(index + 1) });
+                    return (
+                      <li key={index} className="question-choice">
+                        <TextField
+                          label={label}
+                          value={item}
+                          lang="en"
+                          autoComplete="off"
+                          maxLength={questionLimits.choiceText.max * 2}
+                          onChange={(event) => changeItem(index, event.target.value)}
+                          required
+                          error={errors.fields[`items.${index}`]}
+                        />
+                        <div className="question-choice-actions">
+                          <button
+                            className="button button-secondary button-icon"
+                            type="button"
+                            disabled={index === 0}
+                            aria-label={formatTranslation(t.authoring.moveItemUp, { number: number(index + 1) })}
+                            title={formatTranslation(t.authoring.moveItemUp, { number: number(index + 1) })}
+                            onClick={() => change({ items: moveInList(draft.items, index, index - 1) })}
+                          >
+                            <ArrowUpIcon />
+                          </button>
+                          <button
+                            className="button button-secondary button-icon"
+                            type="button"
+                            disabled={index === draft.items.length - 1}
+                            aria-label={formatTranslation(t.authoring.moveItemDown, { number: number(index + 1) })}
+                            title={formatTranslation(t.authoring.moveItemDown, { number: number(index + 1) })}
+                            onClick={() => change({ items: moveInList(draft.items, index, index + 1) })}
+                          >
+                            <ArrowDownIcon />
+                          </button>
+                          {canRemoveItem(draft) && (
+                            <button
+                              className="button button-secondary button-icon"
+                              type="button"
+                              aria-label={formatTranslation(t.authoring.removeItem, { number: number(index + 1) })}
+                              title={formatTranslation(t.authoring.removeItem, { number: number(index + 1) })}
+                              onClick={() => change({ items: draft.items.filter((_, position) => position !== index) })}
+                            >
+                              <TrashIcon />
+                            </button>
+                          )}
+                        </div>
+                      </li>
+                    );
+                  })}
+                </ol>
+                {canAddItem(draft) && (
+                  <div className="form-actions">
+                    <button className="button button-secondary button-with-icon" type="button" onClick={() => change({ items: [...draft.items, ''] })}>
+                      <PlusIcon />{t.authoring.addItem}
+                    </button>
+                  </div>
+                )}
+              </fieldset>
+            )}
             {draft.type === 'choice' && <fieldset className="question-choices">
               <legend>{t.fields.choices}</legend>
               <p className="field-help" id="question-choices-help">{t.authoring.answersHelp}</p>
@@ -480,6 +567,15 @@ function QuestionCard({ question, member, categoryName, showAuthor, openAction, 
       <h2 id={`${id}-prompt`} className="question-card-prompt" lang="en">{question.type === 'fill_blank' ? <BlankedPrompt prompt={question.prompt} /> : question.prompt}</h2>
       {isTextType(question.type) ? (
         <p className="question-card-number" lang="en">{acceptedText(question.acceptedAnswers)}</p>
+      ) : question.type === 'ordering' ? (
+        <ol className="question-card-answers" aria-label={t.authoring.rightOrder}>
+          {question.items.map((item, index) => (
+            <li key={index}>
+              <span aria-hidden="true">{index + 1}</span>
+              <span lang="en">{item}</span>
+            </li>
+          ))}
+        </ol>
       ) : question.numeric ? (
         <p className="question-card-number">{numericKeyText(question.numeric, question.numeric.unit)}</p>
       ) : (

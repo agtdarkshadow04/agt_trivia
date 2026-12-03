@@ -183,7 +183,7 @@ describe('question authoring and review', () => {
     const question = created.json().question as MemberQuestion;
     assert.equal(question.type, 'choice');
     assert.deepEqual([question.isTrue, question.numeric, question.acceptedAnswers, question.items, question.pairs], [null, null, [], [], []]);
-    for (const extra of [{ type: 'matching', choices: [], pairs: [{ left: 'A', right: '1' }, { left: 'B', right: '2' }, { left: 'C', right: '3' }] }, { type: 'ordering', choices: [], items: ['A', 'B', 'C'] }]) {
+    for (const extra of [{ type: 'matching', choices: [], pairs: [{ left: 'A', right: '1' }, { left: 'B', right: '2' }, { left: 'C', right: '3' }] }]) {
       const refused = await as('moderator', 'POST', '/api/member/questions', body(categoryId, 'Not yet?', extra));
       assert.equal(refused.statusCode, 400);
       assert.deepEqual(pairs(refused), [['type', 'not_allowed']]);
@@ -289,6 +289,44 @@ describe('question authoring and review', () => {
     assert.equal((await check(blank.id, 'space anomoly')).json().correct, true, 'one typo in 12 letters');
     assert.equal((await check(blank.id, 'spice anomoly')).json().correct, true, 'two typos from 10 letters');
     assert.equal((await check(blank.id, 'spice anomolies')).json().correct, false);
+  });
+
+  it('writes, approves and plays Ordering questions, never drawn already in order (#103)', async () => {
+    const pairs = (response: { json(): { fields: { field: string; code: string }[] } }) => response.json().fields.map((field) => [field.field, field.code]);
+    const items = ['Big Bang', 'First stars', 'Milky Way', 'Sun', 'Earth'];
+    const response = await as('author', 'POST', '/api/member/questions', { categoryId: otherCategoryId, prompt: 'Oldest first?', type: 'ordering', items: items.map((item) => ` ${item} `) });
+    assert.equal(response.statusCode, 201, response.body);
+    const question = response.json().question as MemberQuestion;
+    assert.deepEqual([question.type, question.items, question.choices], ['ordering', items, []]);
+    assert.deepEqual(pairs(await as('author', 'POST', '/api/member/questions', { categoryId: otherCategoryId, prompt: 'Two?', type: 'ordering', items: ['A', 'B'] })), [['items', 'too_few']]);
+    assert.deepEqual(pairs(await as('author', 'POST', '/api/member/questions', { categoryId: otherCategoryId, prompt: 'Same?', type: 'ordering', items: ['A', 'a', 'C'] })), [['items.1', 'duplicate']]);
+
+    // Changing the order is a change like any other.
+    const reordered = await as('author', 'PUT', `/api/member/questions/${question.id}`, { categoryId: otherCategoryId, prompt: 'Oldest first?', type: 'ordering', items, version: 1 });
+    assert.equal(reordered.statusCode, 200, reordered.body);
+    assert.equal((await as('author', 'POST', `/api/member/questions/${question.id}/submit`, { version: 2 })).statusCode, 200);
+    assert.equal((await as('moderator', 'POST', `/api/member/questions/${question.id}/approve`, { version: 3 })).statusCode, 200);
+    const read = (await as('author', 'GET', `/api/member/questions/${question.id}`)).json() as MemberQuestion;
+    assert.deepEqual(read.items, items);
+
+    for (let draw = 0; draw < 20; draw += 1) {
+      const quiz = publicQuiz(context, otherCategoryId, 'all');
+      const drawn = quiz.questions.find((candidate) => candidate.id === question.id)!;
+      assert.deepEqual(drawn.choices.map((choice) => choice.text).sort(), [...items].sort());
+      assert.notDeepEqual(drawn.choices.map((choice) => choice.text), items, 'never drawn in order');
+      if (draw > 0) continue;
+      const idOf = (text: string) => drawn.choices.find((choice) => choice.text === text)!.id;
+      const check = (order: string[]) => app.inject({
+        method: 'POST', url: '/api/quiz/check', headers: csrf, payload: { attemptToken: quiz.attempt.token, questionId: question.id, answer: { order } },
+      });
+      const right = await check(items.map(idOf));
+      assert.equal(right.statusCode, 200, right.body);
+      assert.equal(right.json().correct, true);
+      assert.deepEqual(right.json().correctOrder, items.map(idOf));
+      const swapped = [items[1], items[0], ...items.slice(2)].map(idOf);
+      assert.equal((await check(swapped)).json().correct, false, 'all or nothing');
+      assert.equal((await check(items.slice(1).map(idOf))).statusCode, 400, 'every item, once');
+    }
   });
 
   it('requires a review note to reject, shows it to the author, and clears it on approval', async () => {
