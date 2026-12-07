@@ -56,8 +56,8 @@ Editors write questions and submit them for review; Moderators approve or reject
 - **Notices** (API-2, never errors): `prompt` `too_many_words` for a question of more than 15 words, `prompt`
   `duplicate` when another question of the same category has the same text, ignoring case, and `explanation`
   `recommended` for a question without an explanation (#106).
-- **Explanation** (#106): `explanation` is Markdown of up to 1000 characters, stored exactly as written (SEC-12;
-  only spaces count as none), and `sourceUrl` an `http:` or `https:` URL of up to 500 characters, trimmed
+- **Explanation** (#106): `explanation` is Markdown of up to 1000 characters, stored as written less trailing whitespace,
+  which is not counted either (SEC-12; only spaces count as none), and `sourceUrl` an `http:` or `https:` URL of up to 500 characters, trimmed
   (`sourceUrl` `invalid_url` otherwise, SEC-13). Both are optional; left out of a `PUT`, they are cleared. Players get
   them only from `POST /api/quiz/check`, once their answer is checked; never in the quiz draw or a ranked run.
 - The audit log records each change with the question ID, its status and the names of the changed fields, never the

@@ -93,6 +93,7 @@ async function expectSafeExplanation(box: ReturnType<Page['locator']>) {
   await expect(good).toHaveAttribute('href', 'https://example.org/jupiter');
   await expect(good).toHaveAttribute('target', '_blank');
   await expect(good).toHaveAttribute('rel', 'noopener noreferrer');
+  await expect(good.locator('.sr-only')).toHaveText('(opens in a new tab)');
   const source = box.getByRole('link', { name: /Source: en\.wikipedia\.org/ });
   await expect(source).toHaveAttribute('href', 'https://en.wikipedia.org/wiki/Jupiter');
   await expect(source).toHaveAttribute('rel', 'noopener noreferrer');
@@ -107,7 +108,9 @@ test('a Moderator writes an explanation with its preview, gets the hint without 
   await writeChoiceQuestion(page, explainedPrompt, 'Jupiter', 'Mars');
   const explanationField = page.getByLabel('Explanation (optional)');
   await expect(page.getByText('It is optional, but players learn more from one.')).toBeVisible();
-  await explanationField.fill(explanation);
+  await explanationField.fill(`${explanation}\n\n`);
+  // The counter counts as the server does: the blank lines at the end are left out.
+  await expect(page.getByText(`${[...explanation].length} of 1,000 characters.`)).toBeVisible();
   await expect(page.getByText('It is optional, but players learn more from one.')).toHaveCount(0);
   const source = page.getByLabel('Source link (optional)');
   await source.fill('javascript:alert(1)');

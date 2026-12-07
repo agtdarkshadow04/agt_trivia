@@ -26,7 +26,7 @@ export function Explanation({ text, sourceUrl }: { text: string; sourceUrl: stri
   return (
     <div className="explanation">
       <p className="explanation-title"><LightbulbIcon />{t.quiz.didYouKnow}</p>
-      {text.trim() && <div lang="en"><Markdown text={text} allowedElements={EXPLANATION_ELEMENTS} /></div>}
+      {text.trim() && <div lang="en"><Markdown text={text} newTabHint={t.quiz.opensInNewTab} allowedElements={EXPLANATION_ELEMENTS} /></div>}
       {sourceUrl && (
         <p className="explanation-source">
           <a href={sourceUrl} target="_blank" rel="noopener noreferrer">

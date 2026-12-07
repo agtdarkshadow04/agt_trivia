@@ -539,7 +539,7 @@ const questionContent = {
   acceptedAnswers: Type.Optional(Type.Array(Type.String({ maxLength: 800 }), { maxItems: 20, description: '`short_answer` and `fill_blank`: 1 to 10 answers that count, each 1 to 200 characters and different. A Fill in the blank prompt has exactly one blank, `___`.' })),
   items: Type.Optional(Type.Array(Type.String({ maxLength: 800 }), { maxItems: 12, description: '`ordering`: 3 to 6 items in the right order, each 1 to 200 characters and different.' })),
   pairs: Type.Optional(Type.Array(MatchingPairSchema, { maxItems: 12, description: '`matching`: 3 to 6 pairs.' })),
-  explanation: Type.Optional(Type.String({ maxLength: 4000, description: '#106: Markdown (SEC-12), stored exactly as written; at most 1000 characters. Left out or only spaces, none, which gives a notice: it is optional, but encouraged.' })),
+  explanation: Type.Optional(Type.String({ maxLength: 4000, description: '#106: Markdown (SEC-12), stored as written less trailing whitespace; at most 1000 characters, not counting it. Left out or only spaces, none, which gives a notice: it is optional, but encouraged.' })),
   sourceUrl: Type.Optional(Type.String({ maxLength: 2000, description: '#106: trimmed; an `http:` or `https:` URL of at most 500 characters (SEC-13). Left out or empty, none.' })),
   authorCredit: Type.Optional(Type.Union([Type.String({ maxLength: 256 }), Type.Null()], {
     description: 'The "Submitted by" credit: 1 to 64 characters, or empty or null for none. Only Moderators can change it; left out, a new question gets the author\'s display name and a changed one keeps its credit.',

@@ -8,7 +8,7 @@ import { parseNumberInput } from '../lib/numberInput';
 import { moveInList } from '../lib/quizSession';
 import { canAddAcceptedAnswer, canAddChoice, canAddItem, canAddPair, canRemoveAcceptedAnswer, canRemoveChoice, canRemoveItem, canRemovePair, choiceLetter, draftBody, draftErrors, draftFromQuestion, emptyDraft, type QuestionDraft } from '../lib/questionForm';
 import { allowedQuestionActions, canChangeCredit, defaultCredit, type QuestionAction } from '../lib/questionRules';
-import { errorsOf, isWebUrl, questionLimits, questionNotices, reviewNoteError } from '../lib/validation';
+import { codePointCount, errorsOf, explanationText, isWebUrl, questionLimits, questionNotices, reviewNoteError } from '../lib/validation';
 import { formatTranslation } from '../translations';
 import { matchingAnswer } from '../lib/answerMatching';
 import { BlankedPrompt, isTextType, pairsText, useAcceptedText, useChoiceText, useNumericKeyText } from './AnswerParts';
@@ -552,7 +552,12 @@ function QuestionForm({ member, categories, question, onDone, onBack }: {
               rows={4}
               lang="en"
               onChange={(event) => change({ explanation: event.target.value })}
-              help={draft.explanation.trim() ? t.authoring.explanationHelp : `${t.authoring.explanationHelp} ${t.authoring.explanationMissing}`}
+              help={[
+                t.authoring.explanationHelp,
+                draft.explanation.trim() ? '' : t.authoring.explanationMissing,
+                // Counted as the server counts it: trailing whitespace left out.
+                formatTranslation(t.authoring.explanationCount, { count: number(codePointCount(explanationText(draft.explanation))), max: number(questionLimits.explanation.max) }),
+              ].filter(Boolean).join(' ')}
               error={errors.fields.explanation}
             />
             <TextField

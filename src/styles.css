@@ -188,7 +188,7 @@ img { max-width: 100%; }
 .markdown ul, .markdown ol { padding-left: 1.25rem; }
 .markdown pre { overflow-x: auto; padding: 0.5rem; border-radius: var(--radius-sm); background: var(--surface-raised); }
 .markdown blockquote { padding-left: 0.75rem; border-left: 2px solid var(--line); color: var(--muted); }
-.markdown img { max-width: 100%; height: auto; }
+.markdown a .icon { width: 0.85em; height: 0.85em; margin-left: 0.2em; vertical-align: baseline; }
 .question-card-hint { margin: 0; color: var(--muted); font-size: 0.85rem; }
 
 @media (max-width: 760px) {

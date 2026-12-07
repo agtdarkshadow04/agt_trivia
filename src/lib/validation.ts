@@ -48,6 +48,9 @@ function codePoints(value: string) {
   return [...value].length;
 }
 
+/** The length the text limits count, in Unicode code points, for counters in the forms. */
+export const codePointCount = codePoints;
+
 /** The Admin username as stored: trimmed, otherwise exactly as entered (AUTH-3). */
 export function adminUsernameError(username: string): FieldError | null {
   const trimmed = username.trim();
@@ -229,17 +232,28 @@ export function normalizeQuestion(input: QuestionInput): NormalizedQuestion {
     pairs: (input.pairs ?? []).map((pair) => ({ left: pair.left.trim(), right: pair.right.trim() })),
     authorCredit: credit || null,
     reviewNote: (input.reviewNote ?? '').trim(),
-    // SEC-12: Markdown is stored exactly as written; only an explanation of nothing but spaces is none.
-    explanation: input.explanation?.trim() ? input.explanation : '',
+    // SEC-12: Markdown is stored as written, less trailing whitespace (it renders the same); only spaces is none.
+    explanation: explanationText(input.explanation),
     sourceUrl: (input.sourceUrl ?? '').trim(),
   };
 }
 
-/** Whether `value` is an absolute `http:` or `https:` URL (SEC-13). */
+/** #106: an explanation as stored and counted: trailing whitespace dropped, so blank lines at the end never count. */
+export function explanationText(explanation: string | undefined) {
+  const kept = (explanation ?? '').trimEnd();
+  return kept.trim() ? kept : '';
+}
+
+/**
+ * Whether `value` is an absolute `http:` or `https:` URL (SEC-13): written
+ * with `http://` or `https://`, and parsing with a host. The source-link check
+ * and the Markdown renderer's `urlTransform` share it, so both accept the same
+ * links (`https:example.org` parses, but neither takes it).
+ */
 export function isWebUrl(value: string) {
+  if (!/^https?:\/\//i.test(value)) return false;
   try {
-    const url = new URL(value);
-    return (url.protocol === 'http:' || url.protocol === 'https:') && Boolean(url.hostname);
+    return Boolean(new URL(value).hostname);
   } catch {
     return false;
   }
@@ -247,11 +261,11 @@ export function isWebUrl(value: string) {
 
 /** #106: an explanation of at most 1000 characters, and a source link only `http:` or `https:` (SEC-13), at most 500. */
 function explanationErrors(input: Pick<QuestionInput, 'explanation' | 'sourceUrl'>): (FieldError | null)[] {
-  const explanation = input.explanation ?? '';
+  const explanation = explanationText(input.explanation);
   const sourceUrl = (input.sourceUrl ?? '').trim();
   const { max } = questionLimits.explanation;
   return [
-    explanation.trim() && codePoints(explanation) > max ? fieldError('explanation', 'too_long', `The explanation must be at most ${max} characters.`, { max }) : null,
+    codePoints(explanation) > max ? fieldError('explanation', 'too_long', `The explanation must be at most ${max} characters.`, { max }) : null,
     !sourceUrl ? null
       : codePoints(sourceUrl) > questionLimits.sourceUrl.max
         ? fieldError('sourceUrl', 'too_long', `The source link must be at most ${questionLimits.sourceUrl.max} characters.`, { max: questionLimits.sourceUrl.max })

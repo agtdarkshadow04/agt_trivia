@@ -4,7 +4,7 @@ import { isUuidV4, roleAtLeast } from './api.js';
 import {
   adminUsernameError, categoryErrors, displayNameError, memberUsernameError, normalizeMemberUsername, confirmationError, errorsOf, newPasswordError, normalizeCategory, normalizeQuestion,
   questionErrors, questionNotices, quizLengthsError, requiredError, type CategoryInput, type QuestionInput,
-  normalizeReport, reportInputErrors, resolutionNoteError, moveTargetError, playerAnswerError, isWebUrl,
+  normalizeReport, reportInputErrors, resolutionNoteError, moveTargetError, playerAnswerError, isWebUrl, codePointCount, explanationText,
 } from './validation.js';
 import type { GradableQuestion } from './grading.js';
 import { AVAILABLE_QUESTION_TYPES, QUESTION_TYPES } from './questionTypes.js';
@@ -129,16 +129,24 @@ describe('category and question validators (#15, FE-6)', () => {
     assert.deepEqual(questionErrors({ ...question, explanation: 'é'.repeat(1000), sourceUrl: ' https://example.org/a?b=c ' }), []);
     assert.deepEqual(questionErrors({ ...question, explanation: '   ', sourceUrl: '' }), [], 'both are optional');
     assert.deepEqual(codes(questionErrors({ ...question, explanation: 'x'.repeat(1001) })), ['explanation:too_long']);
-    for (const url of ['javascript:alert(1)', 'data:text/html,hi', 'ftp://example.org/', '/relative', 'example.org', 'https://']) {
+    for (const url of ['javascript:alert(1)', 'data:text/html,hi', 'ftp://example.org/', '/relative', 'example.org', 'https://', 'https:example.org', 'http:/x.org']) {
       assert.deepEqual(codes(questionErrors({ ...question, sourceUrl: url })), ['sourceUrl:invalid_url'], url);
     }
     assert.deepEqual(codes(questionErrors({ ...question, sourceUrl: `https://example.org/${'a'.repeat(500)}` })), ['sourceUrl:too_long']);
     assert.equal(isWebUrl('HTTP://Example.org'), true);
+    assert.equal(isWebUrl('https:example.org'), false, 'it parses, but is not written as a web address');
   });
 
-  it('stores the explanation exactly as written (SEC-12), only spaces as none, and the link trimmed (#106)', () => {
-    const written = '  **Jupiter** is the largest.\n\n- It has 95 moons  \n';
+  it('counts the explanation without its trailing whitespace (#106)', () => {
+    assert.deepEqual(questionErrors({ ...question, explanation: `${'x'.repeat(1000)}\n\n   \n` }), []);
+    assert.deepEqual(codes(questionErrors({ ...question, explanation: `  ${'x'.repeat(999)}` })), ['explanation:too_long'], 'leading spaces are part of the Markdown');
+    assert.equal(codePointCount(explanationText('é\n\n')), 1);
+  });
+
+  it('stores the explanation as written (SEC-12) less trailing whitespace, only spaces as none, and the link trimmed (#106)', () => {
+    const written = '  **Jupiter** is the largest.\n\n- It has 95 moons';
     assert.equal(normalizeQuestion({ ...question, explanation: written }).explanation, written);
+    assert.equal(normalizeQuestion({ ...question, explanation: `${written}  \n\n` }).explanation, written);
     assert.equal(normalizeQuestion({ ...question, explanation: ' \n ' }).explanation, '');
     assert.equal(normalizeQuestion({ ...question, sourceUrl: ' https://example.org ' }).sourceUrl, 'https://example.org');
   });

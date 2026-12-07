@@ -474,12 +474,12 @@ describe('question authoring and review', () => {
     const created = await as('author', 'POST', '/api/member/questions', body(categoryId, 'Explained question?', { explanation: markdown, sourceUrl: ' https://example.org/secret ' }));
     assert.equal(created.statusCode, 201, created.body);
     const { question, notices } = created.json() as { question: MemberQuestion; notices: unknown[] };
-    assert.equal(question.explanation, markdown, 'Markdown is stored exactly as written (SEC-12)');
+    assert.equal(question.explanation, markdown.trimEnd(), 'Markdown is stored as written, less trailing whitespace (SEC-12)');
     assert.equal(question.sourceUrl, 'https://example.org/secret');
     assert.deepEqual(notices, []);
-    assert.equal((await as('author', 'GET', `/api/member/questions/${question.id}`)).json().explanation, markdown);
+    assert.equal((await as('author', 'GET', `/api/member/questions/${question.id}`)).json().explanation, markdown.trimEnd());
 
-    for (const sourceUrl of ['javascript:alert(1)', 'ftp://example.org', '/relative']) {
+    for (const sourceUrl of ['javascript:alert(1)', 'ftp://example.org', '/relative', 'https:example.org']) {
       const refused = await as('author', 'PUT', `/api/member/questions/${question.id}`, body(categoryId, 'Explained question?', { version: 1, sourceUrl }));
       assert.equal(refused.statusCode, 400, sourceUrl);
       assert.deepEqual(refused.json().fields.map((field: { field: string; code: string }) => [field.field, field.code]), [['sourceUrl', 'invalid_url']]);
