@@ -9,7 +9,7 @@ import type { AdminTranslations } from './i18n';
 
 type Key = 'site.title' | 'site.supportUrl' | 'quiz.shortLength' | 'quiz.longLength'
   | 'ranked.enabled' | 'ranked.questionsPerRun' | 'ranked.secondsPerQuestion' | 'ranked.ratingRuns' | 'ranked.cooldownDays' | 'ranked.boardSize'
-  | 'backup.maxZipBytes' | 'backup.maxUncompressedBytes' | 'backup.maxEntries' | 'iam.enabled'
+  | 'uploads.maxImageBytes' | 'backup.maxZipBytes' | 'backup.maxUncompressedBytes' | 'backup.maxEntries' | 'iam.enabled'
   | 'logs.serverRetentionDays' | 'logs.serverMaxEntries' | 'logs.auditRetentionDays' | 'logs.auditMaxEntries';
 
 /** The form's fields, grouped as in config.yaml (CFG-6). */
@@ -24,6 +24,7 @@ const groups: { title: (a: AdminTranslations) => string; help?: (a: AdminTransla
       { key: 'ranked.ratingRuns', type: 'number' }, { key: 'ranked.cooldownDays', type: 'number' }, { key: 'ranked.boardSize', type: 'number' },
     ],
   },
+  { title: (a) => a.settings.uploads, keys: [{ key: 'uploads.maxImageBytes', type: 'number' }] },
   {
     title: (a) => a.settings.backupLimits,
     keys: [{ key: 'backup.maxZipBytes', type: 'number' }, { key: 'backup.maxUncompressedBytes', type: 'number' }, { key: 'backup.maxEntries', type: 'number' }],
@@ -50,6 +51,7 @@ const labels = (a: AdminTranslations): Record<Key, string> => ({
   'ranked.ratingRuns': a.settings.rankedRatingRuns,
   'ranked.cooldownDays': a.settings.rankedCooldownDays,
   'ranked.boardSize': a.settings.rankedBoardSize,
+  'uploads.maxImageBytes': a.settings.maxImageBytes,
   'backup.maxZipBytes': a.settings.maxZipBytes,
   'backup.maxUncompressedBytes': a.settings.maxUncompressedBytes,
   'backup.maxEntries': a.settings.maxEntries,

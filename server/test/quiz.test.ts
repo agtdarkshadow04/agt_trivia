@@ -122,7 +122,7 @@ describe('the public quiz reads (API-3)', () => {
     const response = await app.inject('/api/categories');
     assert.equal(response.statusCode, 200);
     assert.deepEqual(response.json(), [{
-      id: seeded.category.id, shortName: 'space', name: 'Space', description: 'Questions about space.', priority: 10, questionCount: 4,
+      id: seeded.category.id, shortName: 'space', name: 'Space', description: 'Questions about space.', priority: 10, questionCount: 4, cover: null,
     }]);
   });
 
@@ -531,7 +531,7 @@ describe('categories and questions in backups (BAK-2, BAK-3)', () => {
       headers: { cookie, 'x-agt-request': '1', 'content-type': `multipart/form-data; boundary=${boundary}` },
     });
     assert.equal(preview.statusCode, 200, preview.body);
-    assert.deepEqual(preview.json().counts, { categories: 1, questions: 5, members: 0, admin: 1, settings: 0 });
+    assert.deepEqual(preview.json().counts, { categories: 1, questions: 5, members: 0, images: 0, admin: 1, settings: 0 });
   });
 });
 
