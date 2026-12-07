@@ -32,6 +32,8 @@ export const FIELD_CODES = [
   'too_few',
   'correct_choice_required',
   'too_many_words',
+  /** #106: a notice for an optional field worth filling in. */
+  'recommended',
 ] as const;
 
 export type FieldCode = typeof FIELD_CODES[number];

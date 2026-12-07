@@ -53,8 +53,13 @@ Editors write questions and submit them for review; Moderators approve or reject
   Left out, a new question is credited to the author's display name and a changed one keeps its credit. Only
   Moderators may change it; an Editor who sends a different credit gets `400 validation_failed` with the field
   error `authorCredit` `not_allowed`.
-- **Notices** (API-2, never errors): `prompt` `too_many_words` for a question of more than 15 words, and `prompt`
-  `duplicate` when another question of the same category has the same text, ignoring case.
+- **Notices** (API-2, never errors): `prompt` `too_many_words` for a question of more than 15 words, `prompt`
+  `duplicate` when another question of the same category has the same text, ignoring case, and `explanation`
+  `recommended` for a question without an explanation (#106).
+- **Explanation** (#106): `explanation` is Markdown of up to 1000 characters, stored as written less trailing whitespace,
+  which is not counted either (SEC-12; only spaces count as none), and `sourceUrl` an `http:` or `https:` URL of up to 500 characters, trimmed
+  (`sourceUrl` `invalid_url` otherwise, SEC-13). Both are optional; left out of a `PUT`, they are cleared. Players get
+  them only from `POST /api/quiz/check`, once their answer is checked; never in the quiz draw or a ranked run.
 - The audit log records each change with the question ID, its status and the names of the changed fields, never the
   question's text or the review note (LOG-14).
 
@@ -208,7 +213,7 @@ twice adds nothing. The audit log records the action, the files and the counts, 
 | `GET /api/settings/public` | The settings the player UI needs: `siteTitle`, `supportUrl`, `quizShortLength`, `quizLongLength`, `iam` (`{ signIn }`: AGT sign-in is on and configured, spec IAM-1), `agtSignIn` (the same value; **deprecated** since 3.0.0, removed in 4.0.0: read `iam.signIn`) and `ranked` (`ranked.enabled`, #66) (CFG-10). `leaderboards` was removed in 3.0.0 (#96) |
 | `GET /api/categories` | Every category, `[{ id, shortName, name, description, priority, questionCount }]`, lower `priority` first, then by name; `questionCount` counts approved questions. A plain array (API-8) |
 | `GET /api/categories/{id}/quiz?length=short\|long\|all` | A random quiz: `{ category, length, questions, attempt }`, with `quiz.shortLength`, `quiz.longLength` or all approved questions (fewer when the category has fewer). Each question is `{ id, type, prompt, choices: [{ id, text }], matches: [{ id, text }], unit, multiAnswer, authorCredit }` (see *Question types*), choices shuffled anew for every quiz (each keeps its ID); `multiAnswer` is true when more than one choice is correct. Since 3.0.0 there is no answer key (`correctChoiceIds` was removed, #98): check each answer with `POST /api/quiz/check`. `attempt` is `{ id, token, expiresAt }`, the signed attempt the check and a member's result take (#45). An unknown or malformed `id` answers `404 not_found` |
-| `POST /api/quiz/check` | `{ attemptToken, questionId, answer }`: checks one answer of a drawn quiz (#98), for visitors and members alike; `200 { questionId, correct, correctChoiceIds, correctOrder, correctPairs, correctNumber, tolerance, acceptedAnswers }`. The answer goes in the field of the question's type (see *Question types*); a missing or empty one counts as wrong, while another type's field or a choice the question does not have (or gives twice) is `400 validation_failed` on `answer.<field>`. Needs the CSRF header, writes nothing (so no ALTCHA, ALT-1), and is limited by `rateLimits.quizChecks`. `400 attempt_invalid` (`params.reason` `invalid` or `expired`) for a token this server did not sign or one older than a day; `404 not_found` for a question that is not an approved question of the attempt's category (unapproved, moved or deleted since the draw: the player UI counts it as withdrawn) |
+| `POST /api/quiz/check` | `{ attemptToken, questionId, answer }`: checks one answer of a drawn quiz (#98), for visitors and members alike; `200 { questionId, correct, correctChoiceIds, correctOrder, correctPairs, correctNumber, tolerance, acceptedAnswers, explanation, sourceUrl }` (`explanation` and `sourceUrl`, #106, empty for none). The answer goes in the field of the question's type (see *Question types*); a missing or empty one counts as wrong, while another type's field or a choice the question does not have (or gives twice) is `400 validation_failed` on `answer.<field>`. Needs the CSRF header, writes nothing (so no ALTCHA, ALT-1), and is limited by `rateLimits.quizChecks`. `400 attempt_invalid` (`params.reason` `invalid` or `expired`) for a token this server did not sign or one older than a day; `404 not_found` for a question that is not an approved question of the attempt's category (unapproved, moved or deleted since the draw: the player UI counts it as withdrawn) |
 | `GET /api/setup/status` | `{ adminExists, setupPasswordConfigured }` (AUTH-5) |
 | `POST /api/setup` | `{ setupPassword, username, password }`: creates the Admin with `AGT_TRIVIA_SETUP_PASSWORD` and signs it in; `201 { username }` |
 | `POST /api/admin/login` | `{ username, password }`: signs the Admin in; `200 { username }` |
@@ -220,11 +225,11 @@ twice adds nothing. The audit log records the action, the files and the counts, 
 | `POST /api/member/logout` | Ends the member session; `204` |
 | `GET /api/member/session` | The signed-in member |
 | `POST /api/member/password` | `{ currentPassword, password }`: changes a local member's password, ends their other sessions; `200` the member. An AGT member gets `409 managed_by_iam` (spec MEM-6) |
-| `GET /api/member/questions` | Questions, newest first: `{ items, nextCursor }` (API-8; `limit`, `cursor`, `status`, `categoryId`, `q` to search the text, `mine=true`). Editors see only their own; Moderators every question. Each is `{ id, categoryId, prompt, status, type, choices: [{ id, text, isCorrect }], isTrue, numeric, acceptedAnswers, items, pairs, authorCredit, reviewNote, createdBy, createdByName, approvedAt, version, createdAt, updatedAt }` (#19) |
+| `GET /api/member/questions` | Questions, newest first: `{ items, nextCursor }` (API-8; `limit`, `cursor`, `status`, `categoryId`, `q` to search the text, `mine=true`). Editors see only their own; Moderators every question. Each is `{ id, categoryId, prompt, status, type, choices: [{ id, text, isCorrect }], isTrue, numeric, acceptedAnswers, items, pairs, explanation, sourceUrl, authorCredit, reviewNote, createdBy, createdByName, approvedAt, version, createdAt, updatedAt }` (#19) |
 | `GET /api/member/preferences`, `PUT /api/member/preferences` | The member's own `{ leaderboardOptIn }` (#49); any member, for themselves. `GET` answers the preferences, `PUT` answers `{ preferences, notices }` (API-2; the bare preferences before 3.0.0, #63) |
 | `GET /api/member/question-counts` | `{ mine: { draft, pending, approved, rejected }, reviewQueue, openReports }`: the member's own questions by status, and for Moderators the number of pending questions and of open question reports (#46; both `null` for Editors) |
 | `GET /api/member/questions/{id}` | One question. A question an Editor did not write answers `404` |
-| `POST /api/member/questions` | `{ categoryId, prompt, type?, choices: [{ text, isCorrect }], authorCredit? }` and the other fields of its type (*Question types*; `type` defaults to `choice`): a new draft; `201 { question, notices }` |
+| `POST /api/member/questions` | `{ categoryId, prompt, type?, choices: [{ text, isCorrect }], explanation?, sourceUrl?, authorCredit? }` and the other fields of its type (*Question types*; `type` defaults to `choice`): a new draft; `201 { question, notices }` |
 | `PUT /api/member/questions/{id}` | The same fields and `version`: replaces the question; a rejected one becomes a draft; `200 { question, notices }` |
 | `DELETE /api/member/questions/{id}?version=` | Deletes the question and its answers; `204` |
 | `POST /api/member/questions/{id}/submit` | `{ version }`: draft or rejected → pending; `200` the question |
@@ -324,12 +329,14 @@ and `fields` lists field-level problems, each with a `field` (the request proper
 Field codes: `required`, `too_long` (`{ max }`), `too_short` (`{ min }`), `out_of_range` (`{ min?, max? }`),
 `too_many` (`{ max }`), `too_few` (`{ min }`, a list with too few items), `invalid_format`, `invalid_url`,
 `not_allowed`, `duplicate`, `mismatch` (`{ other }`), `same_as_setup_password`, `email_not_allowed` (an email address where AGT IAM needs a Traveller Name, spec IAM-5) and `correct_choice_required` (a
-question without a correct answer).
+question without a correct answer); notices also use `too_many_words` and `recommended` (an optional field worth
+filling in, #106).
 
 ## Notices
 
 A successful write may return `notices` (API-2): non-blocking warnings with the same shape as field errors. A question
-whose prompt has more than 15 words gets `too_many_words` (`{ max, count }`) on `prompt`.
+whose prompt has more than 15 words gets `too_many_words` (`{ max, count }`) on `prompt`, and one without an
+explanation `recommended` on `explanation` (#106).
 
 ## Public data
 

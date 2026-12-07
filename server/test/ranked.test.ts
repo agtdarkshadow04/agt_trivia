@@ -55,6 +55,8 @@ describe('ranked runs over HTTP (#66)', () => {
     await app.ready();
     ({ questions } = await seedQuiz(context, 4));
     for (const question of questions) byPrompt.set(question.prompt, question);
+    // #106: explanations are never part of a ranked run.
+    context.db.connection.prepare("UPDATE questions SET explanation = 'Explained in practice only', source_url = 'https://example.org/practice'").run();
     await createMember(context, 'r.player', 'Player');
     await createMember(context, 'r.other', 'Player');
     player = await memberCookie(context, 'r.player');
@@ -110,9 +112,11 @@ describe('ranked runs over HTTP (#66)', () => {
     assert.equal(prompts.size, 3, 'three different questions');
     // Nothing until the end says what was right: no correct flags, correct choices or running score.
     for (const body of bodies.slice(0, -1)) assert.doesNotMatch(body, /isCorrect|correctChoiceIds|"correct"|"score"|"points"/);
+    for (const body of bodies) assert.doesNotMatch(body, /explanation|Explained|sourceUrl|example\.org/, 'no explanation during a ranked run (#106)');
 
     const finished = (await as(player, 'GET', `/api/member/ranked/runs/${run.id}`)).json();
     assert.equal(finished.status, 'finished');
+    assert.doesNotMatch(JSON.stringify(finished), /explanation|Explained|sourceUrl/);
     assert.equal(finished.closedCount, 3);
     assert.equal(finished.totals.correctCount, right);
     assert.equal(finished.totals.countedCount, 3);

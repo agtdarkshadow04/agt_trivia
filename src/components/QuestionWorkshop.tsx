@@ -8,11 +8,12 @@ import { parseNumberInput } from '../lib/numberInput';
 import { moveInList } from '../lib/quizSession';
 import { canAddAcceptedAnswer, canAddChoice, canAddItem, canAddPair, canRemoveAcceptedAnswer, canRemoveChoice, canRemoveItem, canRemovePair, choiceLetter, draftBody, draftErrors, draftFromQuestion, emptyDraft, type QuestionDraft } from '../lib/questionForm';
 import { allowedQuestionActions, canChangeCredit, defaultCredit, type QuestionAction } from '../lib/questionRules';
-import { errorsOf, questionLimits, questionNotices, reviewNoteError } from '../lib/validation';
+import { codePointCount, errorsOf, explanationText, isWebUrl, questionLimits, questionNotices, reviewNoteError } from '../lib/validation';
 import { formatTranslation } from '../translations';
 import { matchingAnswer } from '../lib/answerMatching';
 import { BlankedPrompt, isTextType, pairsText, useAcceptedText, useChoiceText, useNumericKeyText } from './AnswerParts';
 import { ConfirmDialog, Dialog } from './Dialog';
+import { Explanation } from './Explanation';
 import { formErrors, noFormErrors, SelectField, TextAreaField, TextField } from './Field';
 import { useI18n } from './I18n';
 import { ArrowDownIcon, ArrowLeftIcon, ArrowUpIcon, CheckCircleIcon, PencilIcon, PlusIcon, RotateCcwIcon, SendIcon, TrashIcon, XCircleIcon } from './Icons';
@@ -133,6 +134,7 @@ function QuestionPreview({ draft, credit, categoryName }: { draft: QuestionDraft
             })}
           </ol>
         )}
+        <Explanation text={draft.explanation} sourceUrl={isWebUrl(draft.sourceUrl.trim()) ? draft.sourceUrl.trim() : ''} />
         <div className="quiz-actions">
           <span className="quiz-credit">{credit.trim() ? formatTranslation(t.quiz.submittedBy, { author: credit.trim() }) : t.quiz.allianceArchive}</span>
         </div>
@@ -170,7 +172,7 @@ function QuestionForm({ member, categories, question, onDone, onBack }: {
   // #102: "Try an answer" shows whether an answer would count, by the rules the server grades with.
   const [tryText, setTryText] = useState('');
   const tried = tryText.trim() ? matchingAnswer(tryText, draft.acceptedAnswers.filter((text) => text.trim())) : null;
-  const notices = questionNotices(draft);
+  const promptNotice = questionNotices(draft).find((notice) => notice.field === 'prompt');
   const categoryName = categories.find((category) => category.id === draft.categoryId)?.name ?? '';
 
   const change = (update: Partial<QuestionDraft>) => setDraft((current) => ({ ...current, ...update }));
@@ -250,8 +252,8 @@ function QuestionForm({ member, categories, question, onDone, onBack }: {
               lang="en"
               onChange={(event) => change({ prompt: event.target.value })}
               required
-              help={notices.length
-                ? formatTranslation(t.fieldErrors.too_many_words, { field: t.fields.prompt, max: questionLimits.promptWords, count: notices[0].params?.count ?? 0 })
+              help={promptNotice
+                ? formatTranslation(t.fieldErrors.too_many_words, { field: t.fields.prompt, max: questionLimits.promptWords, count: promptNotice.params?.count ?? 0 })
                 : draft.type === 'fill_blank' ? t.authoring.blankHelp : t.authoring.promptHelp}
               error={errors.fields.prompt}
             />
@@ -544,6 +546,30 @@ function QuestionForm({ member, categories, question, onDone, onBack }: {
                 </div>
               )}
             </fieldset>}
+            <TextAreaField
+              label={t.fields.explanation}
+              value={draft.explanation}
+              rows={4}
+              lang="en"
+              onChange={(event) => change({ explanation: event.target.value })}
+              help={[
+                t.authoring.explanationHelp,
+                draft.explanation.trim() ? '' : t.authoring.explanationMissing,
+                // Counted as the server counts it: trailing whitespace left out.
+                formatTranslation(t.authoring.explanationCount, { count: number(codePointCount(explanationText(draft.explanation))), max: number(questionLimits.explanation.max) }),
+              ].filter(Boolean).join(' ')}
+              error={errors.fields.explanation}
+            />
+            <TextField
+              label={t.fields.sourceUrl}
+              type="url"
+              value={draft.sourceUrl}
+              autoComplete="off"
+              spellCheck={false}
+              onChange={(event) => change({ sourceUrl: event.target.value })}
+              help={t.authoring.sourceUrlHelp}
+              error={errors.fields.sourceUrl}
+            />
             {withCredit ? (
               <TextField label={t.fields.authorCredit} value={draft.authorCredit} onChange={(event) => change({ authorCredit: event.target.value })} help={t.authoring.creditHelp} error={errors.fields.authorCredit} />
             ) : (
@@ -677,6 +703,9 @@ function QuestionCard({ question, member, categoryName, showAuthor, openAction, 
           })}
         </ol>
       )}
+      {question.explanation.trim() || question.sourceUrl
+        ? <Explanation text={question.explanation} sourceUrl={question.sourceUrl} />
+        : <p className="question-card-hint">{t.authoring.noExplanation}</p>}
       {question.reviewNote && (
         <div className="question-note">
           <strong>{t.authoring.reviewNote}</strong>
@@ -782,7 +811,9 @@ export function QuestionWorkshop({ mode, member, categories, onChanged }: {
   /** A notice of a saved question (API-2) in the reader's words. */
   const noticeText = (notice: FieldError) => (notice.code === 'duplicate'
     ? t.authoring.duplicateNotice
-    : fieldErrorText(notice, t.fields[notice.field as keyof typeof t.fields] ?? notice.field, t));
+    : notice.code === 'recommended' && notice.field === 'explanation'
+      ? t.authoring.explanationMissing
+      : fieldErrorText(notice, t.fields[notice.field as keyof typeof t.fields] ?? notice.field, t));
 
   const categoryName = (id: string) => categories.find((category) => category.id === id)?.name ?? '';
 

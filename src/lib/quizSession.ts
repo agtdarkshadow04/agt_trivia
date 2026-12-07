@@ -21,6 +21,9 @@ export interface LockedAnswer {
   outcome: AnswerOutcome;
   /** The correct answer from the check; null for a withdrawn question. */
   key: CorrectAnswer | null;
+  /** #106: the check's "Did you know?" Markdown and its source link; empty for none or a withdrawn question. */
+  explanation: string;
+  sourceUrl: string;
 }
 
 export interface QuizSession {
@@ -208,15 +211,19 @@ export function lockAnswer(session: QuizSession, answer: PlayerAnswer, check: An
   if (check !== 'withdrawn' && check.questionId !== question.id) return session;
   const outcome: AnswerOutcome = check === 'withdrawn' ? 'withdrawn' : check.correct ? 'correct' : 'wrong';
   let key: CorrectAnswer | null = null;
+  let explanation = '';
+  let sourceUrl = '';
   if (check !== 'withdrawn') {
-    const { questionId: _id, correct: _correct, ...rest } = check;
+    const { questionId: _id, correct: _correct, explanation: text, sourceUrl: link, ...rest } = check;
     key = rest;
+    explanation = text;
+    sourceUrl = link;
   }
   return {
     ...session,
     locked: true,
     score: session.score + (outcome === 'correct' ? 1 : 0),
-    answers: [...session.answers, { questionId: question.id, answer, outcome, key }],
+    answers: [...session.answers, { questionId: question.id, answer, outcome, key, explanation, sourceUrl }],
   };
 }
 
@@ -300,6 +307,9 @@ export interface ReviewItem {
   pairs: { left: string; right: string }[];
   correctPairs: { left: string; right: string }[];
   outcome: AnswerOutcome;
+  /** #106: the "Did you know?" Markdown and its source link; empty for none. */
+  explanation: string;
+  sourceUrl: string;
 }
 
 /**
@@ -335,6 +345,8 @@ export function reviewAnswers(session: QuizSession): ReviewItem[] {
       pairs: pairTexts(answer.answer.pairs ?? []),
       correctPairs: pairTexts(key?.correctPairs ?? []),
       outcome: answer.outcome,
+      explanation: answer.explanation,
+      sourceUrl: answer.sourceUrl,
     }];
   });
 }

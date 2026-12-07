@@ -152,3 +152,11 @@ export function MenuIcon(props: IconProps) {
 export function TimerIcon(props: IconProps) {
   return <Icon name="timer" {...props}><line x1="10" x2="14" y1="2" y2="2" /><line x1="12" x2="15" y1="14" y2="11" /><circle cx="12" cy="14" r="8" /></Icon>;
 }
+
+export function LightbulbIcon(props: IconProps) {
+  return <Icon name="lightbulb" {...props}><path d="M15 14c.2-1 .7-1.7 1.5-2.5 1-.9 1.5-2.2 1.5-3.5A6 6 0 0 0 6 8c0 1 .2 2.2 1.5 3.5.7.7 1.3 1.5 1.5 2.5" /><path d="M9 18h6" /><path d="M10 22h4" /></Icon>;
+}
+
+export function ExternalLinkIcon(props: IconProps) {
+  return <Icon name="external-link" {...props}><path d="M15 3h6v6" /><path d="M10 14 21 3" /><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6" /></Icon>;
+}

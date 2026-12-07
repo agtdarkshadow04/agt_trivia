@@ -239,7 +239,7 @@ describe('checking a practice answer on the server (#98)', () => {
   const check = (payload: object, headers: Record<string, string> = csrf) => app.inject({ method: 'POST', url: '/api/quiz/check', headers, payload });
   const right = (questionId: string) => getQuestion(context.db, questionId)!.choices.filter((choice) => choice.isCorrect).map((choice) => choice.id);
   /** The other types' answer-key fields, empty for a multiple-choice question (#100). */
-  const noKey = { correctOrder: [], correctPairs: [], correctNumber: null, tolerance: null, acceptedAnswers: [] };
+  const noKey = { correctOrder: [], correctPairs: [], correctNumber: null, tolerance: null, acceptedAnswers: [], explanation: '', sourceUrl: '' };
   const wrong = (questionId: string) => getQuestion(context.db, questionId)!.choices.filter((choice) => !choice.isCorrect).map((choice) => choice.id);
 
   it('says whether the answer was right and gives the correct answers, to visitors, writing nothing', async () => {
@@ -454,6 +454,7 @@ describe('every question type in storage, the draw and the check (#100)', () => 
     const falseId = trueFalse.choices[1].id;
     assert.deepEqual((await check(token, trueFalse.id, { choiceIds: [falseId] })).json(), {
       questionId: trueFalse.id, correct: true, correctChoiceIds: [falseId], correctOrder: [], correctPairs: [], correctNumber: null, tolerance: null, acceptedAnswers: [],
+      explanation: '', sourceUrl: '',
     });
 
     const numeric = stored('numeric');
@@ -531,5 +532,45 @@ describe('categories and questions in backups (BAK-2, BAK-3)', () => {
     });
     assert.equal(preview.statusCode, 200, preview.body);
     assert.deepEqual(preview.json().counts, { categories: 1, questions: 5, members: 0, admin: 1, settings: 0 });
+  });
+});
+
+describe('explanations come with the check, never with the draw (#106)', () => {
+  const context = testContext();
+  let app: FastifyInstance;
+  let categoryId: string;
+  let explained: string;
+  let plain: string;
+  const explanation = '**Jupiter** is the largest.\n\n<script>alert(1)</script>';
+  before(async () => {
+    app = buildApp(context);
+    await app.ready();
+    ({ id: categoryId } = await withDataWrite(context.operations, () => insertCategory(context.db, { shortName: 'explain', name: 'Explain', description: 'd', priority: 0 })));
+    explained = (await withDataWrite(context.operations, () => insertQuestion(context.db, {
+      ...sampleQuestion(categoryId, 'Largest planet?'), explanation, sourceUrl: 'https://example.org/jupiter',
+    }))).id;
+    plain = (await withDataWrite(context.operations, () => insertQuestion(context.db, sampleQuestion(categoryId, 'Smallest planet?')))).id;
+  });
+  after(async () => { await app.close(); context.close(); });
+
+  it('stores the explanation exactly as written, and none by default', () => {
+    assert.equal(getQuestion(context.db, explained)!.explanation, explanation);
+    assert.equal(getQuestion(context.db, explained)!.sourceUrl, 'https://example.org/jupiter');
+    assert.deepEqual([getQuestion(context.db, plain)!.explanation, getQuestion(context.db, plain)!.sourceUrl], ['', '']);
+  });
+
+  it('leaves both out of the drawn quiz and returns them with the check of the answer', async () => {
+    const drawn = await app.inject(`/api/categories/${categoryId}/quiz?length=all`);
+    assert.equal(drawn.statusCode, 200);
+    assert.equal(drawn.body.includes('Jupiter is') || drawn.body.includes('example.org') || drawn.body.includes('explanation'), false);
+    const token = drawn.json().attempt.token as string;
+    const answer = { choiceIds: getQuestion(context.db, explained)!.choices.filter((choice) => !choice.isCorrect).map((choice) => choice.id) };
+    const checked = await app.inject({ method: 'POST', url: '/api/quiz/check', headers: { 'x-agt-request': '1' }, payload: { attemptToken: token, questionId: explained, answer } });
+    assert.equal(checked.statusCode, 200, checked.body);
+    assert.equal(checked.json().correct, false, 'a wrong answer gets the explanation too');
+    assert.equal(checked.json().explanation, explanation);
+    assert.equal(checked.json().sourceUrl, 'https://example.org/jupiter');
+    const none = await app.inject({ method: 'POST', url: '/api/quiz/check', headers: { 'x-agt-request': '1' }, payload: { attemptToken: token, questionId: plain, answer: { choiceIds: [] } } });
+    assert.deepEqual([none.json().explanation, none.json().sourceUrl], ['', '']);
   });
 });

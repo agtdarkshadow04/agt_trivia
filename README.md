@@ -434,7 +434,12 @@ Editors and Moderators write questions; Moderators review them. A question goes 
 status and any review note; Moderators can show every member's questions. **New question** opens the form: a
 category, the question (questions over 15 words get a notice), its type and answer, and a live preview as players see
 it, next to the writing guidelines (ask about things that do not change over time,
-credit the author, change only your own questions, write in English). **Save draft** keeps it; **Save and submit**
+credit the author, change only your own questions, write in English, add an explanation). An optional
+**explanation** ("Did you know?", up to 1000 characters of Markdown: **bold**, *italic*, links and lists) and
+**source link** (`http://` or `https://`) are shown to players once their answer is checked, right or wrong, and
+in the answer review, but never during a ranked run. Raw HTML in an explanation shows as text, and links open in a
+new tab. An explanation is optional but encouraged: the form, the save notice and the review queue say when a
+question has none. **Save draft** keeps it; **Save and submit**
 sends it for review. Players see the question credited to the author's display name ("Submitted by …"); only
 Moderators can change or remove the credit. A question whose text another question of the category already has
 gets a notice, not an error.

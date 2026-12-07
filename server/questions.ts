@@ -86,6 +86,8 @@ export class QuestionService {
       choices: question.type === 'choice' ? question.choices.map((choice) => ({ id: choice.id, text: choice.text, isCorrect: choice.isCorrect })) : [],
       authorCredit: question.authorCredit,
       reviewNote: question.reviewNote,
+      explanation: question.explanation,
+      sourceUrl: question.sourceUrl,
       createdBy: question.createdBy,
       createdByName: question.createdBy ? names.get(question.createdBy) ?? null : null,
       approvedAt: question.approvedAt,
@@ -162,7 +164,7 @@ export class QuestionService {
     const credit = body.authorCredit === undefined ? currentCredit : body.authorCredit;
     const input = {
       prompt: body.prompt, type: body.type, choices: body.choices, isTrue: body.isTrue, numeric: body.numeric,
-      acceptedAnswers: body.acceptedAnswers, items: body.items, pairs: body.pairs,
+      acceptedAnswers: body.acceptedAnswers, items: body.items, pairs: body.pairs, explanation: body.explanation, sourceUrl: body.sourceUrl,
     };
     const problems = questionErrors({ ...input, authorCredit: credit });
     const categoryId = body.categoryId.trim().toLowerCase();
@@ -252,6 +254,8 @@ export function changedFields(before: repo.Question, after: repo.Question): stri
   for (const field of ['type', 'choices', 'isTrue', 'numeric', 'acceptedAnswers', 'items', 'pairs'] as const) {
     if (JSON.stringify(was[field]) !== JSON.stringify(now[field])) changed.push(field);
   }
+  if (before.explanation !== after.explanation) changed.push('explanation');
+  if (before.sourceUrl !== after.sourceUrl) changed.push('sourceUrl');
   if (before.authorCredit !== after.authorCredit) changed.push('authorCredit');
   if (before.status !== after.status) changed.push('status');
   if (before.reviewNote !== after.reviewNote) changed.push('reviewNote');

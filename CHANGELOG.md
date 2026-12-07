@@ -61,6 +61,15 @@ All notable changes to AGT Galactic Trivia are documented in this file. The form
   countdown uses it, and the Ranked page says how long each kind of question gets. The limit is stored when a
   question is shown (migration `0016_ranked_answer_limits`), so a running run keeps it; ranked questions carry
   `limitMs`.
+- **Question explanations ("Did you know?")** (#106): a question can have an explanation in Markdown (up to 1000
+  characters, stored as written less trailing whitespace, with a counter in the form) and a source link (`http:` or `https:` only). Players see them once their
+  answer is checked, right or wrong, and again in the answer review; never in the quiz draw or a ranked run. The
+  explanation is optional, but encouraged: the question form, the save notice (`explanation` `recommended`) and the
+  review queue say when one is missing. Markdown is rendered only through one component with `react-markdown` and
+  `remark-gfm`: raw HTML shows as text, only links written with `http://` or `https://` are kept (the same check as the
+  source link), links open in a new tab with `rel="noopener noreferrer"` and say so to screen readers, and images are
+  never loaded, only their text shown (SEC-12, SEC-13, SEC-14). Member questions and the check carry `explanation` and `sourceUrl`;
+  migration `0017_question_explanations`. Strings in every language.
 
 - `GET /api/settings/public` returns `iam: { signIn }`, the AGT sign-in flag of AGT Web Application Specification
   7.0.0 (IAM-1).

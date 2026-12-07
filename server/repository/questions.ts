@@ -42,6 +42,10 @@ export interface Question {
   matches: Choice[];
   /** A Numeric question's answer; null otherwise. */
   numeric: NumericAnswer | null;
+  /** #106: Markdown as written, shown once the answer is checked; empty for none. */
+  explanation: string;
+  /** #106: an `http:` or `https:` link; empty for none. */
+  sourceUrl: string;
 }
 
 interface QuestionRow {
@@ -62,6 +66,8 @@ interface QuestionRow {
   numeric_answer: number | null;
   numeric_tolerance: number | null;
   numeric_unit: string | null;
+  explanation: string;
+  source_url: string;
 }
 
 interface ChoiceRow {
@@ -104,6 +110,8 @@ function withChoices(db: Database, rows: QuestionRow[]): Question[] {
     numeric: row.type === 'numeric' && row.numeric_answer !== null
       ? { answer: row.numeric_answer, tolerance: row.numeric_tolerance ?? 0, unit: row.numeric_unit ?? '' }
       : null,
+    explanation: row.explanation,
+    sourceUrl: row.source_url,
   }));
 }
 
@@ -182,7 +190,13 @@ export function approvedQuestions(db: Database, categoryId: string): Question[] 
   return withChoices(db, rows);
 }
 
-export interface NewQuestion extends Omit<NormalizedQuestion, keyof QuestionContentFields>, ContentInput {
+/** #106: a question's explanation and source link; left out, none. */
+export interface ExplanationInput {
+  explanation?: string;
+  sourceUrl?: string;
+}
+
+export interface NewQuestion extends Omit<NormalizedQuestion, keyof QuestionContentFields | keyof ExplanationInput>, ContentInput, ExplanationInput {
   categoryId: string;
   status: QuestionStatus;
   /** The member who wrote it (#17); null for imported questions. */
@@ -198,11 +212,12 @@ export function insertQuestion(db: Database, input: NewQuestion, now = new Date(
   const at = now.toISOString();
   db.transaction((sqlite) => {
     sqlite.prepare(`INSERT INTO questions (id, category_id, prompt, status, author_credit, created_by, review_note,
-      approved_by, approved_at, version, created_at, updated_at, modified_by, type, numeric_answer, numeric_tolerance, numeric_unit)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?, ?, ?, ?, ?)`).run(
+      approved_by, approved_at, version, created_at, updated_at, modified_by, type, numeric_answer, numeric_tolerance, numeric_unit,
+      explanation, source_url)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(
       id, input.categoryId, input.prompt, input.status, input.authorCredit, input.createdBy, input.reviewNote,
       input.status === 'approved' ? input.approvedBy ?? null : null, input.status === 'approved' ? at : null, at, at, input.createdBy,
-      ...typeColumns(input),
+      ...typeColumns(input), input.explanation ?? '', input.sourceUrl ?? '',
     );
     insertContent(db, id, input, at);
   });
@@ -272,7 +287,7 @@ export function memberNames(db: Database, ids: readonly string[]): Map<string, s
   return new Map(rows.map((row) => [row.id, row.display_name]));
 }
 
-export interface QuestionContent extends ContentInput {
+export interface QuestionContent extends ContentInput, ExplanationInput {
   categoryId: string;
   prompt: string;
   authorCredit: string | null;
@@ -288,8 +303,10 @@ export function replaceQuestion(db: Database, id: string, version: number, conte
   const at = now.toISOString();
   return db.transaction((sqlite) => {
     const result = sqlite.prepare(`UPDATE questions SET category_id = ?, prompt = ?, author_credit = ?, status = ?, version = version + 1,
-      updated_at = ?, modified_by = ?, type = ?, numeric_answer = ?, numeric_tolerance = ?, numeric_unit = ? WHERE id = ? AND version = ?`)
-      .run(content.categoryId, content.prompt, content.authorCredit, status, at, memberId, ...typeColumns(content), id, version);
+      updated_at = ?, modified_by = ?, type = ?, numeric_answer = ?, numeric_tolerance = ?, numeric_unit = ?, explanation = ?, source_url = ?
+      WHERE id = ? AND version = ?`)
+      .run(content.categoryId, content.prompt, content.authorCredit, status, at, memberId, ...typeColumns(content),
+        content.explanation ?? '', content.sourceUrl ?? '', id, version);
     if (result.changes === 0) return false;
     sqlite.prepare('DELETE FROM question_choices WHERE question_id = ?').run(id);
     insertContent(db, id, content, at);

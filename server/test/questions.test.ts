@@ -21,6 +21,8 @@ const body = (categoryId: string, prompt: string, extra: Record<string, unknown>
   categoryId,
   prompt,
   choices: [{ text: 'Right', isCorrect: true }, { text: 'Wrong', isCorrect: false }],
+  // #106: without one, every save would carry the explanation notice.
+  explanation: 'Because it is.',
   ...extra,
 });
 
@@ -465,5 +467,34 @@ describe('question authoring and review', () => {
     assert.deepEqual(replace.details, { changed: ['prompt'], status: 'draft' });
     assert.deepEqual(entries.find((entry) => entry.action === 'rejectQuestion')!.details, { from: 'pending', status: 'rejected' });
     assert.doesNotMatch(JSON.stringify(entries), /Secret/);
+  });
+
+  it('writes, reads, clears and audits an explanation and its source link by name only (#106)', async () => {
+    const markdown = '  **Secret explanation**\n\n- with a [link](https://example.org)  ';
+    const created = await as('author', 'POST', '/api/member/questions', body(categoryId, 'Explained question?', { explanation: markdown, sourceUrl: ' https://example.org/secret ' }));
+    assert.equal(created.statusCode, 201, created.body);
+    const { question, notices } = created.json() as { question: MemberQuestion; notices: unknown[] };
+    assert.equal(question.explanation, markdown.trimEnd(), 'Markdown is stored as written, less trailing whitespace (SEC-12)');
+    assert.equal(question.sourceUrl, 'https://example.org/secret');
+    assert.deepEqual(notices, []);
+    assert.equal((await as('author', 'GET', `/api/member/questions/${question.id}`)).json().explanation, markdown.trimEnd());
+
+    for (const sourceUrl of ['javascript:alert(1)', 'ftp://example.org', '/relative', 'https:example.org']) {
+      const refused = await as('author', 'PUT', `/api/member/questions/${question.id}`, body(categoryId, 'Explained question?', { version: 1, sourceUrl }));
+      assert.equal(refused.statusCode, 400, sourceUrl);
+      assert.deepEqual(refused.json().fields.map((field: { field: string; code: string }) => [field.field, field.code]), [['sourceUrl', 'invalid_url']]);
+    }
+    const tooLong = await as('author', 'PUT', `/api/member/questions/${question.id}`, body(categoryId, 'Explained question?', { version: 1, explanation: 'x'.repeat(1001) }));
+    assert.deepEqual(tooLong.json().fields.map((field: { field: string; code: string }) => [field.field, field.code]), [['explanation', 'too_long']]);
+
+    // Left out on a change, both are cleared, and the notice says an explanation helps.
+    const { explanation: _left, ...withoutExplanation } = body(categoryId, 'Explained question?', { version: 1 });
+    const cleared = await as('author', 'PUT', `/api/member/questions/${question.id}`, withoutExplanation);
+    assert.equal(cleared.statusCode, 200, cleared.body);
+    assert.deepEqual([cleared.json().question.explanation, cleared.json().question.sourceUrl], ['', '']);
+    assert.deepEqual(cleared.json().notices.map((notice: { field: string; code: string }) => [notice.field, notice.code]), [['explanation', 'recommended']]);
+    const replace = context.logs.listAudit({}, null, 200).find((entry) => entry.targetId === question.id && entry.action === 'replaceQuestion')!;
+    assert.deepEqual(replace.details, { changed: ['explanation', 'sourceUrl'], status: 'draft' });
+    assert.doesNotMatch(JSON.stringify(context.logs.listAudit({}, null, 200)), /Secret explanation|example\.org\/secret/);
   });
 });

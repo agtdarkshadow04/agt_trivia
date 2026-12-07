@@ -17,6 +17,7 @@ import removeLeaderboardsMigration from './migrations/0013_remove_leaderboards.s
 import questionTypesMigration from './migrations/0014_question_types.sql';
 import reportAnswersMigration from './migrations/0015_report_answers.sql';
 import rankedAnswerLimitsMigration from './migrations/0016_ranked_answer_limits.sql';
+import questionExplanationsMigration from './migrations/0017_question_explanations.sql';
 
 /**
  * The SQLite database (DATA-1, DATA-5): one file in `storage.dataDir`, opened
@@ -54,6 +55,7 @@ export const MIGRATIONS: readonly Migration[] = [
   { version: 14, name: '0014_question_types', sql: questionTypesMigration },
   { version: 15, name: '0015_report_answers', sql: reportAnswersMigration },
   { version: 16, name: '0016_ranked_answer_limits', sql: rankedAnswerLimitsMigration },
+  { version: 17, name: '0017_question_explanations', sql: questionExplanationsMigration },
 ];
 
 /** The schema version this build creates and supports. */

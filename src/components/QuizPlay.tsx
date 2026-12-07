@@ -6,6 +6,7 @@ import { shareSummary } from '../lib/share';
 import { formatTranslation } from '../translations';
 import { BlankedPrompt, countedAs, isTextType, MatchAnswer, OrderAnswer, pairsText, QuestionPrompt, TypedAnswer, useAcceptedText, useChoiceText, useNumberText, useNumericKeyText } from './AnswerParts';
 import { PersonalBest } from './CategoryList';
+import { Explanation } from './Explanation';
 import { TextAreaField } from './Field';
 import { useI18n } from './I18n';
 import { ArrowLeftIcon, ArrowRightIcon, CheckCircleIcon, RotateCcwIcon, Share2Icon, XCircleIcon } from './Icons';
@@ -302,6 +303,7 @@ export function QuestionView({ category, session, reportable = false, onChoose, 
             </div>
           )}
         </div>
+        {answer && <Explanation text={answer.explanation} sourceUrl={answer.sourceUrl} />}
         <div className="quiz-actions">
           <span className="quiz-credit">
             {question.authorCredit ? formatTranslation(t.quiz.submittedBy, { author: question.authorCredit }) : t.quiz.allianceArchive}
@@ -388,6 +390,7 @@ function AnswerReview({ session, reportable }: { session: QuizSession; reportabl
               <p>{formatTranslation(t.quiz.countedAs, { answer: countedAs(item.text, item.accepted)! })}</p>
             )}
             {item.outcome === 'wrong' && <p>{key(item)}</p>}
+            <Explanation text={item.explanation} sourceUrl={item.sourceUrl} />
             {reportable && <div><ReportButton questionId={item.questionId} prompt={item.prompt} answer={item.outcome === 'wrong' && item.text !== null ? item.text : ''} /></div>}
           </li>
         ))}

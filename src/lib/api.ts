@@ -85,6 +85,10 @@ export interface PublicQuestion {
 export interface AnswerCheck extends CorrectAnswer {
   questionId: string;
   correct: boolean;
+  /** #106: the "Did you know?" Markdown, empty for none; only ever sent with the check. */
+  explanation: string;
+  /** #106: an `http:` or `https:` link, empty for none. */
+  sourceUrl: string;
 }
 
 /** `GET /api/categories/{id}/quiz?length=` (#15). */
@@ -148,6 +152,10 @@ export interface MemberQuestion {
   authorCredit: string | null;
   /** A Moderator's reason for rejecting it; empty when there is none. */
   reviewNote: string;
+  /** #106: Markdown as written; empty for none. */
+  explanation: string;
+  /** #106: an `http:` or `https:` link; empty for none. */
+  sourceUrl: string;
   createdBy: string | null;
   /** The author's display name, or null when they are gone or it was imported. */
   createdByName: string | null;
@@ -207,6 +215,10 @@ export interface QuestionBody {
   acceptedAnswers?: string[];
   items?: string[];
   pairs?: MatchingPair[];
+  /** #106: Markdown, stored as written; left out, none. */
+  explanation?: string;
+  /** #106: an `http:` or `https:` link; left out, none. */
+  sourceUrl?: string;
   /** Moderators only; left out, it is the author's display name (new) or stays (changed). */
   authorCredit?: string | null;
 }

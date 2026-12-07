@@ -29,6 +29,9 @@ export interface QuestionDraft {
   items: string[];
   /** Matching (#104): each left-hand item with its match. */
   pairs: { left: string; right: string }[];
+  /** #106: the "Did you know?" Markdown and its source link; empty for none. */
+  explanation: string;
+  sourceUrl: string;
   authorCredit: string;
 }
 
@@ -40,7 +43,8 @@ function emptyPair() {
 export function emptyDraft(categoryId = '', authorCredit = ''): QuestionDraft {
   return {
     categoryId, prompt: '', type: 'choice', choices: [{ text: '', isCorrect: true }, { text: '', isCorrect: false }],
-    isTrue: true, numericAnswer: '', numericTolerance: '', numericUnit: '', acceptedAnswers: [''], items: ['', '', ''], pairs: [emptyPair(), emptyPair(), emptyPair()], authorCredit,
+    isTrue: true, numericAnswer: '', numericTolerance: '', numericUnit: '', acceptedAnswers: [''], items: ['', '', ''], pairs: [emptyPair(), emptyPair(), emptyPair()],
+    explanation: '', sourceUrl: '', authorCredit,
   };
 }
 
@@ -58,6 +62,8 @@ export function draftFromQuestion(question: MemberQuestion, decimal: string): Qu
     acceptedAnswers: question.acceptedAnswers.length ? [...question.acceptedAnswers] : empty.acceptedAnswers,
     items: question.items.length ? [...question.items] : empty.items,
     pairs: question.pairs.length ? question.pairs.map(({ left, right }) => ({ left, right })) : empty.pairs,
+    explanation: question.explanation,
+    sourceUrl: question.sourceUrl,
   };
 }
 
@@ -92,12 +98,15 @@ function typeFields(draft: QuestionDraft, decimal: string): Omit<QuestionInput, 
   }
 }
 
-/** The request body; the credit only when the member may change it (Moderators). */
+/** The request body; the credit only when the member may change it (Moderators), the explanation and source link only when written. */
 export function draftBody(draft: QuestionDraft, withCredit: boolean, decimal: string): QuestionBody {
   return {
     categoryId: draft.categoryId,
     prompt: draft.prompt,
     ...typeFields(draft, decimal),
+    // #106: left out when empty, which a change takes as none.
+    ...(draft.explanation.trim() ? { explanation: draft.explanation } : {}),
+    ...(draft.sourceUrl.trim() ? { sourceUrl: draft.sourceUrl } : {}),
     ...(withCredit ? { authorCredit: draft.authorCredit } : {}),
   } as QuestionBody;
 }
@@ -114,7 +123,7 @@ export function draftErrors(draft: QuestionDraft, withCredit: boolean, decimal: 
   const typed = draft.type === 'numeric'
     ? errorsOf(unreadable('numeric.answer', draft.numericAnswer), unreadable('numeric.tolerance', draft.numericTolerance))
     : [];
-  const errors = questionErrors({ prompt: draft.prompt, ...typeFields(draft, decimal), authorCredit: withCredit ? draft.authorCredit : null })
+  const errors = questionErrors({ prompt: draft.prompt, ...typeFields(draft, decimal), explanation: draft.explanation, sourceUrl: draft.sourceUrl, authorCredit: withCredit ? draft.authorCredit : null })
     .filter((error) => !typed.some((problem) => problem.field === error.field));
   return [...(draft.categoryId ? [] : [fieldError('categoryId', 'required', 'Choose a category.')]), ...typed, ...errors];
 }

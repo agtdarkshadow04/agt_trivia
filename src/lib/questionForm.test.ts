@@ -27,7 +27,7 @@ describe('the question form (#19)', () => {
   });
 
   it('reads a question back into a draft', () => {
-    const question = { categoryId: 'c', prompt: 'P', type: 'choice', choices: [{ id: 'x', text: 'A', isCorrect: true }], isTrue: null, numeric: null, acceptedAnswers: [], items: [], pairs: [], authorCredit: null } as unknown as MemberQuestion;
+    const question = { categoryId: 'c', prompt: 'P', type: 'choice', choices: [{ id: 'x', text: 'A', isCorrect: true }], isTrue: null, numeric: null, acceptedAnswers: [], items: [], pairs: [], explanation: '', sourceUrl: '', authorCredit: null } as unknown as MemberQuestion;
     assert.deepEqual(draftFromQuestion(question, '.'), { ...emptyDraft('c'), prompt: 'P', choices: [{ text: 'A', isCorrect: true }] });
   });
 });
@@ -56,7 +56,7 @@ describe('True/False and Numeric in the question form (#101)', () => {
   });
 
   it('reads each type back into a draft, numbers in the reader\'s notation', () => {
-    const question = (fields: object) => ({ categoryId: 'c', prompt: 'P', choices: [], isTrue: null, numeric: null, acceptedAnswers: [], items: [], pairs: [], authorCredit: 'Ada', ...fields }) as unknown as MemberQuestion;
+    const question = (fields: object) => ({ categoryId: 'c', prompt: 'P', choices: [], isTrue: null, numeric: null, acceptedAnswers: [], items: [], pairs: [], explanation: '', sourceUrl: '', authorCredit: 'Ada', ...fields }) as unknown as MemberQuestion;
     assert.deepEqual(draftFromQuestion(question({ type: 'true_false', isTrue: false }), '.'), { ...emptyDraft('c', 'Ada'), prompt: 'P', type: 'true_false', isTrue: false });
     assert.deepEqual(draftFromQuestion(question({ type: 'numeric', numeric: { answer: 9.8, tolerance: 0, unit: 'm' } }), ','), {
       ...emptyDraft('c', 'Ada'), prompt: 'P', type: 'numeric', numericAnswer: '9,8', numericTolerance: '', numericUnit: 'm',
@@ -90,7 +90,7 @@ describe('Short answer and Fill in the blank in the question form (#102)', () =>
   });
 
   it('reads the accepted answers back into a draft', () => {
-    const question = { categoryId: 'c', prompt: 'P', type: 'short_answer', choices: [], isTrue: null, numeric: null, acceptedAnswers: ['Atlas', 'The Atlas'], items: [], pairs: [], authorCredit: null } as unknown as MemberQuestion;
+    const question = { categoryId: 'c', prompt: 'P', type: 'short_answer', choices: [], isTrue: null, numeric: null, acceptedAnswers: ['Atlas', 'The Atlas'], items: [], pairs: [], explanation: '', sourceUrl: '', authorCredit: null } as unknown as MemberQuestion;
     assert.deepEqual(draftFromQuestion(question, '.'), { ...emptyDraft('c'), prompt: 'P', type: 'short_answer', acceptedAnswers: ['Atlas', 'The Atlas'] });
   });
 });
@@ -151,7 +151,7 @@ describe('Ordering in the question form (#103)', () => {
   });
 
   it('reads the items back into a draft, in the right order', () => {
-    const question = { categoryId: 'c', prompt: 'P', type: 'ordering', choices: [], isTrue: null, numeric: null, acceptedAnswers: [], items: ['A', 'B', 'C', 'D'], pairs: [], authorCredit: null } as unknown as MemberQuestion;
+    const question = { categoryId: 'c', prompt: 'P', type: 'ordering', choices: [], isTrue: null, numeric: null, acceptedAnswers: [], items: ['A', 'B', 'C', 'D'], pairs: [], explanation: '', sourceUrl: '', authorCredit: null } as unknown as MemberQuestion;
     const draft = draftFromQuestion(question, '.');
     assert.equal(draft.type, 'ordering');
     assert.deepEqual(draft.items, ['A', 'B', 'C', 'D']);
@@ -183,7 +183,7 @@ describe('Matching in the question form (#104)', () => {
   });
 
   it('reads the pairs back into a draft', () => {
-    const question = { categoryId: 'c', prompt: 'P', type: 'matching', choices: [], isTrue: null, numeric: null, acceptedAnswers: [], items: [], pairs: three, authorCredit: null } as unknown as MemberQuestion;
+    const question = { categoryId: 'c', prompt: 'P', type: 'matching', choices: [], isTrue: null, numeric: null, acceptedAnswers: [], items: [], pairs: three, explanation: '', sourceUrl: '', authorCredit: null } as unknown as MemberQuestion;
     assert.deepEqual(draftFromQuestion(question, '.').pairs, three);
   });
 });
