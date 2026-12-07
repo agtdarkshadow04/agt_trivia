@@ -55,6 +55,7 @@ export const errorCodes = [
   'ranked_unavailable',
   'run_not_active',
   'question_not_current',
+  'image_rejected',
 ] as const;
 
 const Params = Type.Record(Type.String(), Type.Union([Type.String(), Type.Number(), Type.Boolean()]), {
@@ -91,9 +92,18 @@ export const PublicSettings = object({
   }, 'AGT sign-in (spec §9.5).'),
   agtSignIn: Type.Boolean({ deprecated: true, description: 'The same as `iam.signIn`. Deprecated since 3.0.0, use `iam.signIn`; removed in 4.0.0 (VER-10).' }),
   ranked: Type.Boolean({ description: '`ranked.enabled`: members can play ranked runs, and the ranked board is public (#66).' }),
+  maxImageBytes: Type.Integer({ description: '`uploads.maxImageBytes`: the largest image upload in bytes (#107).' }),
 }, 'The settings the player UI needs (CFG-10); nothing sensitive.');
 
 // --- Categories and the public quiz (#15) -----------------------------------
+
+export const CategoryCoverSchema = Type.Union([
+  object({
+    imageId: Type.String({ format: 'uuid', description: 'Served by `GET /api/images/{id}`.' }),
+    alt: Type.String({ description: 'The alt text: 1 to 300 characters.' }),
+  }, 'The cover image (#107).'),
+  Type.Null(),
+], { description: 'The cover image and its alt text, or null (#107).' });
 
 export const PublicCategory = object({
   id: Type.String({ format: 'uuid' }),
@@ -102,6 +112,7 @@ export const PublicCategory = object({
   description: Type.String(),
   priority: Type.Integer({ description: '0 to 100; lower first, then by name.' }),
   questionCount: Type.Integer({ description: 'Approved questions: what a quiz can draw from.' }),
+  cover: CategoryCoverSchema,
 }, 'A category as visitors see it (API-3).');
 
 export const PublicCategoryList = Type.Array(PublicCategory, { description: 'Every category, lower priority first, then by name (API-8: a plain array, bounded by moderator effort).' });
@@ -381,7 +392,7 @@ export const RestoreReport = object({
   createdAt: Type.String({ format: 'date-time' }),
   appVersion: Type.String(),
   schemaVersion: object({ backup: Type.Integer(), current: Type.Integer() }),
-  counts: object({ categories: Type.Integer(), questions: Type.Integer({ description: 'Of every status.' }), members: Type.Integer(), admin: Type.Integer(), settings: Type.Integer() }),
+  counts: object({ categories: Type.Integer(), questions: Type.Integer({ description: 'Of every status.' }), members: Type.Integer(), images: Type.Integer({ description: 'Uploaded images (#107).' }), admin: Type.Integer(), settings: Type.Integer() }),
   adminUsername: Type.Union([Type.String(), Type.Null()]),
   ignoredSettings: Type.Array(Type.String(), { description: 'Settings the backup has that this config.yaml locks: dropped (CFG-8).' }),
   warningCodes: Type.Array(Type.String(), { description: '`no_admin`, `set_aside_not_deleted`.' }),
@@ -615,6 +626,7 @@ export const ManagedCategory = object({
   description: Type.String(),
   priority: Type.Integer({ description: '0 to 100; lower first, then by name.' }),
   questionCounts: object({ draft: Type.Integer(), pending: Type.Integer(), approved: Type.Integer(), rejected: Type.Integer() }, 'The category\'s questions by status.'),
+  cover: CategoryCoverSchema,
   version: Type.Integer({ minimum: 1 }),
   createdAt: Type.String({ format: 'date-time' }),
   updatedAt: Type.String({ format: 'date-time' }),
@@ -649,6 +661,27 @@ export const CategoryMoveResult = object({
 });
 
 export const CategoryDeleteQuery = object({ version: Type.String({ pattern: '^[1-9][0-9]{0,9}$', description: 'The category version that was read; `409 conflict` when it has changed since.' }) });
+
+/** The cover upload as the OpenAPI document shows it; the route reads the parts itself (#107). */
+export const CoverUploadDocument = {
+  description: '`multipart/form-data`: the `version` and `alt` fields and, to set or replace the image, the `image` file.',
+  content: {
+    'multipart/form-data': {
+      schema: object({
+        version: Type.String({ pattern: '^[1-9][0-9]{0,8}$', description: 'The category version that was read; `409 conflict` when it has changed since.' }),
+        alt: Type.String({ description: 'The alt text: 1 to 300 characters after trimming.' }),
+        image: Type.Optional(Type.String({ format: 'binary', description: 'A PNG, JPEG, WebP or GIF image (never SVG) of at most `uploads.maxImageBytes`. Without it, only the alt text of the current cover changes.' })),
+      }),
+    },
+  },
+};
+
+export const ImageIdParams = object({ id: Type.String({ description: 'The image ID (a UUIDv4); anything else answers 404.' }) });
+
+export const ImageFile = {
+  description: 'The image, with its detected `Content-Type`, `Content-Disposition: inline` and `X-Content-Type-Options: nosniff` (SEC-9).',
+  content: Object.fromEntries(['image/png', 'image/jpeg', 'image/webp', 'image/gif'].map((type) => [type, { schema: Type.String({ format: 'binary' }) }])),
+};
 
 // --- Member score history (#21) ------------------------------------------------
 

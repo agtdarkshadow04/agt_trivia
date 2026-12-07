@@ -211,12 +211,14 @@ Settings come from three places:
 | `storage.databaseFile` | `agt-trivia.sqlite` | The SQLite database, relative to `storage.dataDir` |
 | `storage.logDatabaseFile` | `logs.sqlite` | The log store (server log and audit log), relative to `storage.dataDir`; never in backups |
 | `storage.backupsDir` | `backups` | Pre-restore backups and the temporary files of backups and restores, relative to `storage.dataDir` |
+| `storage.uploadsDir` | `uploads` | Uploaded images (category covers), relative to `storage.dataDir`; part of every backup |
 | `session.ttlHours` | `12` | How long an Admin or member sign-in lasts, in hours (1–168) |
 | `session.secureCookie` | `auto` | Whether the session cookie is `Secure`: `auto` (when the request came over HTTPS; behind a proxy that needs `server.trustProxy`), `true` or `false` |
 | `rateLimits.login` | 10 per 15 minutes | Admin and member sign-in and both password changes, each counted separately, per client address |
 | `rateLimits.setup` | 10 per 15 minutes | First-run setup, per client address |
 | `rateLimits.adminUploads` | 120 per 15 minutes | Backup previews and restores, and the sheet import, per client address |
 | `rateLimits.quizChecks` | 600 per 15 minutes | Practice answers checked by the server, one per question played, per client address |
+| `rateLimits.imageUploads` | 120 per 15 minutes | Image uploads by Moderators (category covers), per client address |
 | `iam.baseUrl` | — | The AGT IAM address for [AGT sign-in](#agt-sign-in): `https://`, or `http://` only to localhost |
 | `iam.appId` | — | The App ID AGT IAM registered for this installation |
 | `iam.timeoutSeconds` | `10` | How long an AGT sign-in waits for AGT IAM (1–30) |
@@ -238,6 +240,7 @@ Settings come from three places:
 | `ranked.cooldownDays` | `14` | Days before a member can be shown a ranked question again (0–365) |
 | `ranked.boardSize` | `20` | How many members the ranked board shows (3–100) |
 | `iam.enabled` | `false` | Whether members can sign in with their AGT account ([AGT sign-in](#agt-sign-in)); needs `iam.baseUrl`, `iam.appId` and `AGT_TRIVIA_IAM_API_KEY`. Turning it off signs every AGT member out |
+| `uploads.maxImageBytes` | `10485760` (10 MiB) | Largest image upload, in bytes (1024 to 10 MiB, which is also the cap) |
 | `backup.maxZipBytes` | `209715200` (200 MiB) | Largest backup upload, in bytes (1024 to 2 GiB) |
 | `backup.maxUncompressedBytes` | `1073741824` (1 GiB) | Largest total size of a backup's files once unpacked, in bytes (1024 to 8 GiB) |
 | `backup.maxEntries` | `10000` | Most files in a backup archive (1–100000) |
@@ -503,6 +506,14 @@ their status, to the category you choose; members' saved scores keep the old cat
 same text as one already in the target, the page says how many, so you can check them under **My questions**. Players see a new category as soon as it exists, but can
 choose it only once it has approved questions.
 
+**Cover image** on a category's card sets the picture players see on that category's card on the home page: a PNG,
+JPEG, WebP or GIF of at most `uploads.maxImageBytes` (10 MiB by default), with **alt text** that describes it for
+players who cannot see it (required, up to 300 characters). The server checks each file by its contents, so an SVG
+or any other file is refused whatever its name. With a cover set, you can change the alt text alone, choose a new
+file to replace the image, or **Remove cover**. A replaced or removed image, and the cover of a deleted category, is
+deleted from the server. Images are stored in `storage.uploadsDir` under names the server makes up, and are part of
+every backup. They take little room: count on the size of the files you upload, at most 10 MiB each.
+
 ## Members and roles
 
 Besides the single **Admin**, who runs the installation, there are **members**: people with an account on the game.
@@ -583,6 +594,7 @@ The **Backup & restore** tab of the dashboard downloads a backup and restores on
 
 - `database.sqlite`: a consistent copy of the database (the Admin account and the dashboard settings; categories,
   questions, members and their score histories; the generated key that signs quiz attempts), without sessions;
+- `uploads/`: every uploaded image the database uses (category covers);
 - `config.yaml`, when the server has one;
 - `manifest.json`: the app and schema versions, the time, and each file's size and SHA-256 checksum.
 
@@ -594,8 +606,9 @@ in progress"); reading goes on.
 
 To restore, choose the file and **Preview backup**. The server checks the whole archive first and changes nothing:
 the manifest and every checksum, that it holds only the files a backup has, the size limits (`backup.*`), that the
-database is intact, contains only the app's tables and indexes, and is not from a newer version, and that its Admin
-password hash is valid. The preview shows when and by which version the backup was made, what it contains, the
+database is intact, contains only the app's tables and indexes, and is not from a newer version, that every image it
+uses is in the archive, is a PNG, JPEG, WebP or GIF by its contents and matches what the database records (images it
+does not use are left out), and that its Admin password hash is valid. The preview shows when and by which version the backup was made, what it contains, the
 settings `config.yaml` overrides, and how its `config.yaml` differs from the current one. **`config.yaml` is never
 restored**: copy what you want from the diff (or download the backup's file) and edit the server's file by hand.
 
@@ -605,11 +618,12 @@ Then confirm and **Restore backup**. The restore:
    than 30 seconds, the restore gives up and changes nothing), and new ones answer "Maintenance in progress";
 2. saves the current data as `pre-restore-backup-<time>.zip` in `storage.backupsDir` (the server keeps it; delete
    it when you no longer need it);
-3. replaces the database file, upgrades an older backup's database, and checks it;
+3. replaces the database file and the uploaded images, upgrades an older backup's database, and checks it, every
+   image it uses included;
 4. drops dashboard settings that the current `config.yaml` sets, and ends every session.
 
 Everyone is signed out; sign in with the Admin account from the backup. If anything fails in steps 3 or 4, the
-previous database is put back and nothing changes.
+previous database and images are put back and nothing changes.
 
 Backups and restores run one at a time. Older backups are upgraded; backups from a newer version are refused.
 
@@ -670,6 +684,9 @@ one.
   answers can't be read from the network traffic before answering.
 - Everything members write is plain text: questions, choices, categories, review notes, report notes and display
   names. It is shown through React's escaping, never as HTML: no Markdown, no links and no images.
+- Uploaded images (category covers, Moderators only) must be PNG, JPEG, WebP or GIF by their contents, never SVG;
+  a declared type or file name that says otherwise is refused, and the size limit applies while the file arrives. They
+  are stored under names the server makes up and served as images (`Content-Disposition: inline`, `nosniff`).
 - The [sheet import](#importing-the-google-sheet) accepts only from the Admin two CSV files of at most 1 MiB each,
   checked as UTF-8 text. They are parsed in memory and never written to disk, stored or served.
 

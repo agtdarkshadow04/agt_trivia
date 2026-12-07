@@ -17,6 +17,8 @@ export interface Category {
   updatedAt: string;
   /** Approved questions only: what a quiz can draw from. */
   questionCount: number;
+  /** The cover image and its alt text (#107), or null. */
+  cover: { imageId: string; alt: string } | null;
 }
 
 interface CategoryRow {
@@ -29,6 +31,8 @@ interface CategoryRow {
   created_at: string;
   updated_at: string;
   question_count: number;
+  cover_image_id: string | null;
+  cover_alt: string;
 }
 
 const selectCategories = `SELECT categories.*,
@@ -46,6 +50,7 @@ function toCategory(row: CategoryRow): Category {
     createdAt: row.created_at,
     updatedAt: row.updated_at,
     questionCount: row.question_count,
+    cover: row.cover_image_id ? { imageId: row.cover_image_id, alt: row.cover_alt } : null,
   };
 }
 
@@ -137,4 +142,14 @@ export function moveCategoryQuestions(db: Database, fromId: string, toId: string
   assertDataWrite();
   return db.connection.prepare('UPDATE questions SET category_id = ?, version = version + 1, modified_by = ?, updated_at = ? WHERE category_id = ?')
     .run(toId, memberId, now.toISOString(), fromId).changes;
+}
+
+/**
+ * Sets or clears a category's cover image and alt text (#107) when its
+ * version is still `version`; returns false when it is not.
+ */
+export function setCategoryCover(db: Database, id: string, version: number, cover: { imageId: string; alt: string } | null, now = new Date()) {
+  assertDataWrite();
+  return db.connection.prepare('UPDATE categories SET cover_image_id = ?, cover_alt = ?, version = version + 1, updated_at = ? WHERE id = ? AND version = ?')
+    .run(cover?.imageId ?? null, cover?.alt ?? '', now.toISOString(), id, version).changes === 1;
 }

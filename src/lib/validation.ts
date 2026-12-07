@@ -32,6 +32,37 @@ export const backupLimits = {
   maxEntries: { min: 1, max: 100_000 },
 } as const;
 
+/**
+ * Uploaded images (SEC-9, #107): PNG, JPEG, WebP and GIF only, never SVG, at
+ * most `uploads.maxImageBytes`, which is itself capped at 10 MB.
+ */
+export const imageLimits = {
+  maxImageBytes: { min: 1024, max: 10 * 1024 * 1024 },
+  /** Alt text of an image, required wherever one is shown (A11Y). */
+  alt: { max: 300 },
+} as const;
+
+export const IMAGE_TYPES = ['image/png', 'image/jpeg', 'image/webp', 'image/gif'] as const;
+export type ImageType = typeof IMAGE_TYPES[number];
+
+/** The alt text of an image: required, at most 300 characters after trimming. */
+export function imageAltError(alt: string): FieldError | null {
+  return textError('alt', alt, imageLimits.alt.max, 'The alt text');
+}
+
+/** Bytes as megabytes (MiB), to one decimal place. */
+export function megabytes(bytes: number) {
+  return Math.round(bytes / 104_857.6) / 10;
+}
+
+/** A chosen file before it is uploaded (FE-6); the server checks its contents again. */
+export function imageFileError(file: { size: number; type: string }, maxBytes: number): FieldError | null {
+  if (file.size === 0) return fieldError('image', 'required', 'Choose an image.');
+  if (!(IMAGE_TYPES as readonly string[]).includes(file.type)) return fieldError('image', 'not_allowed', 'Choose a PNG, JPEG, WebP or GIF image.');
+  if (file.size > maxBytes) return fieldError('image', 'too_large', `The image may be at most ${megabytes(maxBytes)} MB.`, { max: megabytes(maxBytes) });
+  return null;
+}
+
 /** A long quiz must have more questions than a short one; null when the pair is fine. */
 export function quizLengthsError(shortLength: number, longLength: number): FieldError | null {
   if (longLength > shortLength) return null;

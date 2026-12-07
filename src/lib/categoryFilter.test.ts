@@ -4,7 +4,7 @@ import type { PublicCategory } from './api.js';
 import { filterCategories, normalizeSearch } from './categoryFilter.js';
 
 const category = (shortName: string, name: string, description: string): PublicCategory => ({
-  id: `00000000-0000-4000-8000-${shortName.padStart(12, '0').slice(-12)}`, shortName, name, description, priority: 1, questionCount: 3,
+  id: `00000000-0000-4000-8000-${shortName.padStart(12, '0').slice(-12)}`, shortName, name, description, priority: 1, questionCount: 3, cover: null,
 });
 const categories = [
   category('space', 'Space', 'Planets, stars and the void between them.'),

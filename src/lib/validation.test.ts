@@ -4,7 +4,7 @@ import { isUuidV4, roleAtLeast } from './api.js';
 import {
   adminUsernameError, categoryErrors, displayNameError, memberUsernameError, normalizeMemberUsername, confirmationError, errorsOf, newPasswordError, normalizeCategory, normalizeQuestion,
   questionErrors, questionNotices, quizLengthsError, requiredError, type CategoryInput, type QuestionInput,
-  normalizeReport, reportInputErrors, resolutionNoteError, moveTargetError, playerAnswerError, isWebUrl, codePointCount, explanationText,
+  normalizeReport, reportInputErrors, resolutionNoteError, moveTargetError, playerAnswerError, isWebUrl, codePointCount, explanationText, imageAltError, imageFileError, megabytes,
 } from './validation.js';
 import type { GradableQuestion } from './grading.js';
 import { AVAILABLE_QUESTION_TYPES, QUESTION_TYPES } from './questionTypes.js';
@@ -342,5 +342,24 @@ describe('player answers (#100)', () => {
     assert.equal(code(playerAnswerError(matching, { pairs: pairs.slice(0, 2) }, true)), 'pairs:too_few');
     assert.equal(code(playerAnswerError(matching, { pairs: [pairs[0], { leftId: 'l2', rightId: 'r2' }] }, false)), 'pairs:duplicate');
     assert.equal(code(playerAnswerError(matching, { pairs: [{ leftId: 'r1', rightId: 'l1' }] }, false)), 'pairs:not_allowed');
+  });
+});
+
+describe('image uploads (#107)', () => {
+  it('needs alt text of at most 300 characters', () => {
+    assert.equal(imageAltError('  ')?.code, 'required');
+    assert.equal(imageAltError('a'.repeat(301))?.code, 'too_long');
+    assert.equal(imageAltError(` ${'🪐'.repeat(300)} `), null);
+  });
+
+  it('checks a chosen file before it is uploaded: not empty, an accepted type, within the limit', () => {
+    const max = 1024 * 1024;
+    assert.equal(imageFileError({ size: 10, type: 'image/png' }, max), null);
+    assert.equal(imageFileError({ size: 0, type: 'image/png' }, max)?.code, 'required');
+    assert.equal(imageFileError({ size: 10, type: 'image/svg+xml' }, max)?.code, 'not_allowed');
+    const tooLarge = imageFileError({ size: max + 1, type: 'image/gif' }, max);
+    assert.deepEqual([tooLarge?.field, tooLarge?.code, tooLarge?.params], ['image', 'too_large', { max: 1 }]);
+    assert.equal(megabytes(10 * 1024 * 1024), 10);
+    assert.equal(megabytes(1536 * 1024), 1.5);
   });
 });

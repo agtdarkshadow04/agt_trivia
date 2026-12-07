@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react';
-import type { CategoryStats, PublicCategory } from '../lib/api';
+import { imageUrl, type CategoryStats, type PublicCategory } from '../lib/api';
 import { filterCategories } from '../lib/categoryFilter';
 import { formatTranslation } from '../translations';
 import { TextField } from './Field';
@@ -82,6 +82,7 @@ export function CategoryList({ categories, stats = null, notice, onChoose, onRan
           {shown.map(({ category, number: position }) => (
             <li key={category.id}>
               <button className="choice-card" type="button" disabled={category.questionCount === 0} onClick={() => onChoose(category)}>
+                {category.cover && <img className="choice-card-cover" src={imageUrl(category.cover.imageId)} alt={category.cover.alt} lang="en" loading="lazy" />}
                 <span className="choice-card-index" aria-hidden="true">{String(position).padStart(2, '0')}</span>
                 <span className="choice-card-body">
                   <span className="choice-card-meta">

@@ -7,7 +7,8 @@ import { withDataWrite } from '../dataWrite.js';
 import { ensureAttemptKey } from '../attempts.js';
 import { Database, openDatabase, openSqlite, runMigrations } from '../db.js';
 import { openLogStore } from '../logs.js';
-import { insertCategory, type Category } from '../repository/categories.js';
+import { CategoryService } from '../categories.js';
+import { getCategory, insertCategory, type Category } from '../repository/categories.js';
 import { insertQuestion, type NewQuestion, type Question } from '../repository/questions.js';
 import { OperationLock, type OperationTimings } from '../operation.js';
 import { adminSessionCookie, AdminAuthService, memberSessionCookie } from '../session.js';
@@ -120,6 +121,19 @@ export async function seedQuiz(context: AppContext, approved = 3, category: Part
     })));
     return { category: created, questions, hidden };
   });
+}
+
+/** A 1×1 PNG (#107). */
+export const testPng = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64');
+/** A 1×1 GIF (#107). */
+export const testGif = Buffer.from('R0lGODlhAQABAIAAAP///wAAACH5BAEAAAAALAAAAAABAAEAAAICRAEAOw==', 'base64');
+
+/** Gives a category a cover image, as a Moderator would (#107); returns the image ID. */
+export async function coverCategory(context: AppContext, categoryId: string, image = testPng, alt = 'A cover') {
+  const moderator = { id: '22222222-2222-4222-8222-222222222222', username: 'cover.moderator', displayName: 'Cover', role: 'Moderator' as const, authSource: 'local' as const };
+  const version = getCategory(context.db, categoryId)!.version;
+  const { image: stored } = await withDataWrite(context.operations, () => new CategoryService(context, moderator).setCover(categoryId, version, { data: image, mimeType: image === testGif ? 'image/gif' : 'image/png' }, alt));
+  return stored!.id;
 }
 
 /** The password of the members `createMember()` makes. */

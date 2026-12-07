@@ -70,6 +70,24 @@ All notable changes to AGT Galactic Trivia are documented in this file. The form
   source link), links open in a new tab with `rel="noopener noreferrer"` and say so to screen readers, and images are
   never loaded, only their text shown (SEC-12, SEC-13, SEC-14). Member questions and the check carry `explanation` and `sourceUrl`;
   migration `0017_question_explanations`. Strings in every language.
+- **Category cover images** (#107): Moderators set a cover image for a category on the Categories page, with
+  required alt text (up to 300 characters), change the alt text alone, replace the image or remove it; players see
+  the cover on the category's card. `PUT` and `DELETE /api/member/categories/{id}/cover`, and `GET /api/images/{id}`,
+  which serves an image in use with its detected type, `Content-Disposition: inline` and `nosniff`. Images are
+  PNG, JPEG, WebP or GIF by their magic bytes, never SVG; a declared type or extension that names another type is
+  refused (`415 image_rejected`, a new error code), and the size limit, the new `uploads.maxImageBytes` setting
+  (10 MiB at most), applies while the upload streams (SEC-9). Files are stored as `<uuid>.<ext>` in the new
+  `storage.uploadsDir` (`uploads` in the data directory), with their type, size and SHA-256 in the new `images`
+  table (DATA-9, migration `0018_images`); a replaced or removed image, and the cover of a deleted category, are
+  deleted. Uploads are limited by the new `rateLimits.imageUploads` (120 per 15 minutes) and audited by image ID,
+  type and size. Categories carry `cover` (`{ imageId, alt }` or null), and the public settings `maxImageBytes`.
+  Strings in every language.
+- **Backups include the uploaded images** (#107): `uploads/<uuid>.<ext>` for every image the database uses, copied
+  with the database snapshot while writes wait (BAK-2, BAK-9). A restore checks each one (in the archive, an
+  accepted image by its contents, and the type, size and checksum the database records; `archive_rejected` with the
+  new reason `invalid_upload`), drops images nothing uses, swaps the uploads directory with the database, checks that
+  every image the restored data uses is there, and puts the old images back if the restore fails (BAK-3, BAK-4,
+  BAK-10). The restore preview counts the images.
 
 - `GET /api/settings/public` returns `iam: { signIn }`, the AGT sign-in flag of AGT Web Application Specification
   7.0.0 (IAM-1).
