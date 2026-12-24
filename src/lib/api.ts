@@ -260,9 +260,21 @@ export interface ManagedCategory {
   priority: number;
   questionCounts: Record<MemberQuestionStatus, number>;
   cover: CategoryCover | null;
+  /** #109: featured on the home page. */
+  featured: boolean;
   version: number;
   createdAt: string;
   updatedAt: string;
+}
+
+/** #109: what the home page shows (`GET /api/home`). */
+export interface HomePage {
+  /** The featured category: chosen by a Moderator, or the day's; null when nothing can be played. */
+  featured: { category: PublicCategory; chosen: boolean } | null;
+  community: { questionCount: number; categoryCount: number; writerCount: number };
+  recentQuestions: { id: string; type: QuestionType; prompt: string; authorCredit: string | null; approvedAt: string; category: { shortName: string; name: string } }[];
+  /** The top of the ranked board while Ranked mode is on, else null. */
+  rankedBoard: RankedBoardEntry[] | null;
 }
 
 export interface CategoryBody {
@@ -351,9 +363,18 @@ export interface MyRanked {
 }
 
 /** The public ranked board (#66): display names only. */
+/** A ranked member on the board (#66): display names only. */
+export interface RankedBoardEntry {
+  rank: number;
+  displayName: string;
+  rating: number;
+  runs: number;
+  accuracy: number;
+}
+
 export interface RankedLeaderboard {
   ratingRuns: number;
   provisionalRuns: number;
-  entries: { rank: number; displayName: string; rating: number; runs: number; accuracy: number }[];
+  entries: RankedBoardEntry[];
   provisional: { displayName: string; rating: number; runs: number; accuracy: number }[];
 }

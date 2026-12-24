@@ -26,7 +26,7 @@ async function signIn(page: Page, username: string) {
   await page.getByLabel('Username').fill(username);
   await page.getByLabel('Password').fill(password);
   await page.getByRole('button', { name: 'Sign in' }).click();
-  await expect(page.getByRole('heading', { name: 'Choose a category' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Test your knowledge of the galaxy' })).toBeVisible();
 }
 
 /** Answers the current question with its first answer, locks it and moves on. */

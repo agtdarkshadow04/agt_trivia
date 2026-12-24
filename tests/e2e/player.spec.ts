@@ -23,7 +23,7 @@ async function answer(page: Page, right: boolean) {
 
 test('lists the categories in order, with the empty one disabled', async ({ page }) => {
   const watched = await watchPage(page);
-  await page.goto('/');
+  await page.goto('/?page=play');
   await expect(page).toHaveTitle('AGT Galactic Trivia');
   await expect(page.getByRole('heading', { level: 1, name: 'Choose a category' })).toBeVisible();
   const cards = page.getByRole('listitem').getByRole('button');
@@ -43,7 +43,7 @@ test('lists the categories in order, with the empty one disabled', async ({ page
 
 test('filters the category list as the player types (#74)', async ({ page }) => {
   const watched = await watchPage(page);
-  await page.goto('/');
+  await page.goto('/?page=play');
   const filter = page.getByRole('searchbox', { name: 'Find a category' });
   const cards = page.getByRole('listitem').getByRole('button');
   await expect(cards).toHaveCount(3);
@@ -93,7 +93,7 @@ test('filters the category list as the player types (#74)', async ({ page }) => 
 
 test('plays a quiz with single- and multi-answer questions, then replays and chooses another', async ({ page }) => {
   const watched = await watchPage(page);
-  await page.goto('/');
+  await page.goto('/?page=play');
   await page.getByRole('button', { name: /Biology/ }).click();
   await expect(page).toHaveURL(/\?category=bio$/);
   await expect(page.getByRole('heading', { name: 'Choose quiz length' })).toBeFocused();
@@ -153,7 +153,7 @@ test('plays a quiz with single- and multi-answer questions, then replays and cho
   await expect(page.getByText('Question 1 of 3')).toBeVisible();
   await expect(page.getByText('Score: 0')).toBeVisible();
   await page.getByRole('button', { name: 'Categories' }).click();
-  await expect(page).toHaveURL(/\/$/);
+  await expect(page).toHaveURL(/\?page=play$/);
   await expect(page.getByRole('heading', { name: 'Choose a category' })).toBeFocused();
   expect(watched.consoleErrors).toEqual([]);
   expect(await watched.violations()).toEqual([]);
@@ -230,7 +230,7 @@ test('asks before leaving a quiz in progress, and only then (#67)', async ({ pag
     await page.getByRole('button', { name: /Full quiz/ }).click();
     await expect(page.getByText('Question 1 of 3')).toBeVisible();
   };
-  await page.goto('/');
+  await page.goto('/?page=play');
   await page.getByRole('button', { name: /Biology/ }).click();
   await startBiology();
 
@@ -280,7 +280,7 @@ test('asks before leaving a quiz in progress, and only then (#67)', async ({ pag
   await expect(page.getByText('Score: 1')).toBeVisible();
   await page.goBack();
   await leave.getByRole('button', { name: 'Leave quiz' }).click();
-  await expect(page).toHaveURL(/\/$/);
+  await expect(page).toHaveURL(/\?page=play$/);
   await expect(page.getByRole('heading', { name: 'Choose a category' })).toBeVisible();
 
   // Leaving through a header link goes where asked.
@@ -370,7 +370,7 @@ test('follows deep links, ignoring case, and falls back to the list (FE-4)', asy
   await page.goto('/?category=nope');
   await expect(page.getByRole('heading', { name: 'Choose a category' })).toBeVisible();
   await expect(page.getByRole('status').filter({ hasText: 'There is no category “nope”. Choose one below.' })).toBeVisible();
-  await expect(page).toHaveURL(/\/$/);
+  await expect(page).toHaveURL(/\?page=play$/);
 
   // A per-category leaderboard link from 2.x opens the category itself (#96).
   await page.goto('/?category=space&view=leaderboard');
@@ -381,7 +381,7 @@ test('follows deep links, ignoring case, and falls back to the list (FE-4)', asy
   await expect(page.getByText('The category “empty” has no questions yet. Choose another one below.')).toBeVisible();
 
   // Back and Forward move between the list and a category.
-  await page.goto('/');
+  await page.goto('/?page=play');
   await page.getByRole('button', { name: /Space/ }).click();
   await expect(page).toHaveURL(/\?category=space$/);
   await page.goBack();
@@ -410,7 +410,7 @@ test('shows a load error with a retry (FE-5)', async ({ page }) => {
   await page.goto('/');
   await expect(page.getByRole('alert')).toContainText('Something went wrong on the server. Try again later.');
   await page.getByRole('button', { name: 'Try again' }).click();
-  await expect(page.getByRole('heading', { name: 'Choose a category' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Test your knowledge of the galaxy' })).toBeVisible();
 });
 
 test('checks each answer on the server, with a wait, a retry and withdrawn questions (#98)', async ({ page }) => {
@@ -470,7 +470,7 @@ test('checks each answer on the server, with a wait, a retry and withdrawn quest
 });
 
 test('the settings dialog changes the language, time zone and text size (I18N-4, A11Y-2, A11Y-6)', async ({ page }) => {
-  await page.goto('/');
+  await page.goto('/?page=play');
   const opener = page.getByRole('button', { name: 'Settings', exact: true });
   await expectDialogBehaviour(page, opener, 'Settings');
   await opener.click();
@@ -503,7 +503,8 @@ test('every locale renders the player with no missing text', async ({ page }) =>
 
 test('every view fits every width, and 300 px at 2× text (UI-12, A11Y-6)', async ({ page }) => {
   const views: [string, (page: Page) => Promise<void>][] = [
-    ['category list', async () => { await page.goto('/'); }],
+    ['home page', async () => { await page.goto('/'); await expect(page.getByRole('heading', { name: 'Recently approved questions' })).toBeVisible(); }],
+    ['category list', async () => { await page.goto('/?page=play'); }],
     ['length choice', async () => { await page.goto('/?category=bio'); }],
     ['question', async () => { await page.goto('/?category=bio'); await page.getByRole('button', { name: /Full quiz/ }).click(); await answer(page, false); }],
     ['results', async () => {

@@ -29,7 +29,7 @@ async function signIn(page: Page, username: string) {
   await page.getByLabel('Username').fill(username);
   await page.getByLabel('Password').fill(password);
   await page.getByRole('button', { name: 'Sign in' }).click();
-  await expect(page.getByRole('heading', { name: 'Choose a category' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Test your knowledge of the galaxy' })).toBeVisible();
 }
 
 const card = (page: Page, name: string) => page.getByRole('article').filter({ has: page.getByRole('heading', { name, exact: true }) });
@@ -172,7 +172,7 @@ test('only Moderators have the Categories page', async ({ page }) => {
   await signIn(page, 'e2e.writer');
   await expect(page.getByRole('link', { name: 'Categories' })).toHaveCount(0);
   await page.goto('/?page=categories');
-  await expect(page.getByRole('heading', { name: 'Choose a category' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Test your knowledge of the galaxy' })).toBeVisible();
   await expect(page).toHaveURL(/\/$/);
 });
 

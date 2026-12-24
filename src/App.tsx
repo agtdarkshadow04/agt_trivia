@@ -16,6 +16,7 @@ import { QuestionWorkshop } from './components/QuestionWorkshop';
 import { RankedBoard } from './components/RankedBoard';
 import { RankedPage } from './components/RankedPlay';
 import { CategoryManager } from './components/CategoryManager';
+import { Home } from './components/Home';
 import { imageLimits } from './lib/validation';
 import { SaveResult, ScoresPage } from './components/ScoreHistory';
 
@@ -111,6 +112,20 @@ export function App() {
     }
   }, []);
 
+  /**
+   * #109: the home page shows what the server has now (a newly featured or
+   * playable category, Ranked mode turned on), so its buttons need the same
+   * categories and settings; reloaded quietly with it, never throwing.
+   */
+  const refreshShared = useCallback(async () => {
+    try {
+      const [settings, categories] = await Promise.all([getPublicSettings(), listCategories()]);
+      setData((current) => (current.status === 'ready' ? { status: 'ready', settings, categories } : current));
+    } catch {
+      // The old ones stay until the next load.
+    }
+  }, []);
+
   const memberId = member?.id ?? null;
   const memberRole = member?.role ?? null;
   const refreshCounts = useCallback(() => {
@@ -153,10 +168,10 @@ export function App() {
   const category = data.status === 'ready' ? findCategory(data.categories, code) : null;
   const playable = category !== null && category.questionCount > 0;
 
-  // FE-4: normalize a deep link: the category's own spelling, or back to the list when it cannot be played.
+  // FE-4: normalize a deep link: the category's own spelling, or the category list (#109) when it cannot be played.
   useEffect(() => {
     if (data.status !== 'ready' || code === null) return;
-    const next = searchWithCategory(window.location.search, playable ? category.shortName : null);
+    const next = playable ? searchWithCategory(window.location.search, category.shortName) : searchForPage('play');
     if (next !== window.location.search) {
       window.history.replaceState(window.history.state, '', `${window.location.pathname}${next}${window.location.hash}`);
       setSearch(next);
@@ -170,13 +185,15 @@ export function App() {
     setPlay(null);
     setNotice(null);
   }, []);
-  /** A category, or the list for null; a page such as the sign-in is left behind. Asks first during a quiz (#67). */
-  const navigate = useCallback((shortName: string | null) => guard(() => { setStatus(''); go(searchWithCategory('', shortName)); }), [go, guard]);
+  /** A category, or the category list (`?page=play`, #109) for null; a page such as the sign-in is left behind. Asks first during a quiz (#67). */
+  const navigate = useCallback((shortName: string | null) => guard(() => { setStatus(''); go(shortName === null ? searchForPage('play') : searchWithCategory('', shortName)); }), [go, guard]);
+  /** #109: the home page at `/`. */
+  const goHome = useCallback(() => guard(() => { setStatus(''); go(''); }), [go, guard]);
   const openPage = useCallback((target: Page) => guard(() => { setStatus(''); go(searchForPage(target)); }), [go, guard]);
 
   // A signed-in member has nothing to do on the sign-in page, and only Editors and Moderators have question
   // pages (Moderators the review queue); anyone else goes back to the game (FE-4).
-  const allowedPage = page === null || member === undefined
+  const allowedPage = page === null || page === 'play' || member === undefined
     || (page === 'login' ? member === null
       : page === 'scores' ? member !== null
         : page === 'questions' ? member !== null && canAuthor(member.role)
@@ -216,7 +233,7 @@ export function App() {
   }
 
   let content;
-  if (!allowedPage || (page !== null && page !== 'login' && page !== 'board' && member === undefined)) {
+  if (!allowedPage || (page !== null && page !== 'play' && page !== 'login' && page !== 'board' && member === undefined)) {
     content = <LoadState message={t.common.loading} />;
   } else if ((page === 'questions' || page === 'review') && member) {
     content = data.status === 'ready'
@@ -236,7 +253,9 @@ export function App() {
       : <LoadState message={t.quiz.loadingCategories} />;
   } else if (data.status === 'loading') content = <LoadState message={t.quiz.loadingCategories} />;
   else if (data.status === 'error') content = <LoadState message="" cause={data.cause} onRetry={() => void load()} />;
-  else if (!playable) {
+  else if (page === null && code === null) {
+    content = <Home onRefresh={refreshShared} onCategories={() => navigate(null)} onChoose={(shortName) => navigate(shortName)} onRankedBoard={() => openPage('board')} />;
+  } else if (!playable) {
     content = <CategoryList categories={data.categories} stats={stats} notice={notice} onChoose={(chosen) => navigate(chosen.shortName)} onRankedBoard={data.settings.ranked ? () => openPage('board') : undefined} />;
   } else if (play === null) {
     content = (
@@ -303,7 +322,7 @@ export function App() {
       reviewCount={reviewCount}
       ranked={data.status === 'ready' && data.settings.ranked}
       currentPage={page}
-      onHome={() => navigate(null)}
+      onHome={goHome}
       onOpenPage={openPage}
       onMemberChanged={setMember}
       onSignedOut={() => { setMember(null); setStatus(t.login.signedOut); }}

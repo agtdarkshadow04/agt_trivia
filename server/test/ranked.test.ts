@@ -691,6 +691,9 @@ describe('the ranked board (#66)', () => {
     // No usernames, IDs or anything else about the members (API-3).
     assert.doesNotMatch(JSON.stringify(board), /"b\.ace"|username|memberId|"id"/);
     for (const entry of board.entries) assert.deepEqual(Object.keys(entry).sort(), ['accuracy', 'displayName', 'rank', 'rating', 'runs']);
+    // #109: the home page shows the top of the same board, display names only.
+    const home = (await app.inject('/api/home')).json();
+    assert.deepEqual(home.rankedBoard, board.entries.slice(0, 3));
 
     // The member's own view: their rank once ranked, none while provisional.
     const ace = await memberCookie(context, 'b.ace');

@@ -51,7 +51,7 @@ test.describe('the Admin', () => {
     await memberPage.getByLabel('Username').fill('e2e.manage');
     await memberPage.getByLabel('Password').fill(password);
     await memberPage.getByRole('button', { name: 'Sign in' }).click();
-    await expect(memberPage.getByRole('heading', { name: 'Choose a category' })).toBeVisible();
+    await expect(memberPage.getByRole('heading', { name: 'Test your knowledge of the galaxy' })).toBeVisible();
     await memberPage.close();
     const idle = page.getByLabel('Signed in');
     await idle.selectOption({ label: 'Not in the last 30 days' });
@@ -130,7 +130,7 @@ test.describe('members', () => {
       await page.getByLabel('Password').fill(password);
       await page.getByRole('button', { name: 'Sign in' }).click();
       await expect(page.getByRole('status').filter({ hasText: `Signed in as Traveller e2e.${role.toLowerCase()}.` })).toBeVisible();
-      await expect(page.getByRole('heading', { name: 'Choose a category' })).toBeVisible();
+      await expect(page.getByRole('heading', { name: 'Test your knowledge of the galaxy' })).toBeVisible();
       await expect(page.getByText(`Traveller e2e.${role.toLowerCase()} · ${role}`)).toBeVisible();
       await expect(page.getByRole('link', { name: 'Sign in' })).toHaveCount(0);
 
@@ -167,7 +167,7 @@ test.describe('members', () => {
     await page.keyboard.press('Escape');
     // Still signed in with the new session; the sign-in page sends a member back to the game.
     await page.goto('/?page=login');
-    await expect(page.getByRole('heading', { name: 'Choose a category' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Test your knowledge of the galaxy' })).toBeVisible();
     await expect(page).toHaveURL(/\/$/);
   });
 
@@ -200,7 +200,7 @@ test.describe('members', () => {
           await page.getByLabel('Username').fill(`e2e.menu.${role.toLowerCase()}`);
           await page.getByLabel('Password').fill(password);
           await page.getByRole('button', { name: 'Sign in' }).click();
-          await expect(page.getByRole('heading', { name: 'Choose a category' })).toBeVisible();
+          await expect(page.getByRole('heading', { name: 'Test your knowledge of the galaxy' })).toBeVisible();
 
           // The icon links give way to one Menu button, on one line with Account and Settings.
           await expect(page.getByRole('link', { name: 'My scores' })).toHaveCount(0);

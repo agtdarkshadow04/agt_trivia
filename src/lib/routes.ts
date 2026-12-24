@@ -6,13 +6,14 @@
  * workshop and the review queue (#19); `?page=categories` is the Moderators'
  * category management (#20); `?page=scores` is a member's score history (#21).
  * `?page=ranked` is Ranked mode and `?page=board` its public board (#66).
+ * `/` itself is the home page, and `?page=play` the category list (#109).
  */
 
 /** The pages besides the game itself. */
-export const pages = ['login', 'questions', 'review', 'categories', 'scores', 'ranked', 'board'] as const;
+export const pages = ['play', 'login', 'questions', 'review', 'categories', 'scores', 'ranked', 'board'] as const;
 export type Page = typeof pages[number];
 
-/** The `page` parameter, or null for the game (an unknown page is the game too). */
+/** The `page` parameter, or null for the home page (an unknown page is the home page too). */
 export function pageParam(search: string): Page | null {
   const page = new URLSearchParams(search).get('page');
   return (pages as readonly (string | null)[]).includes(page) ? page as Page : null;

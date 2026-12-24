@@ -26,7 +26,7 @@ async function signIn(page: Page, username: string) {
   await page.getByLabel('Username').fill(username);
   await page.getByLabel('Password').fill(password);
   await page.getByRole('button', { name: 'Sign in' }).click();
-  await expect(page.getByRole('heading', { name: 'Choose a category' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Test your knowledge of the galaxy' })).toBeVisible();
 }
 
 /** The card of the question whose prompt is `prompt`. */
@@ -214,10 +214,10 @@ test('Players have no question pages, and the pages send them back to the game',
   await signIn(page, 'e2e.reader');
   await expect(page.getByRole('link', { name: 'My questions' })).toHaveCount(0);
   await page.goto('/?page=questions');
-  await expect(page.getByRole('heading', { name: 'Choose a category' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Test your knowledge of the galaxy' })).toBeVisible();
   await expect(page).toHaveURL(/\/$/);
   await page.goto('/?page=review');
-  await expect(page.getByRole('heading', { name: 'Choose a category' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Test your knowledge of the galaxy' })).toBeVisible();
 });
 
 test('the question pages fit every width, and 300 px at 2× text (UI-12, A11Y-6)', async ({ page }) => {

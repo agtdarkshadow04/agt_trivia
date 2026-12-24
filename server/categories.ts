@@ -49,8 +49,8 @@ export class CategoryService {
   }
 
   private managed(category: repo.Category, counts = repo.categoryStatusCounts(this.db)): ManagedCategory {
-    const { id, shortName, name, description, priority, cover, version, createdAt, updatedAt } = category;
-    return { id, shortName, name, description, priority, cover, version, createdAt, updatedAt, questionCounts: counts.get(id) ?? { ...noCounts } };
+    const { id, shortName, name, description, priority, cover, featured, version, createdAt, updatedAt } = category;
+    return { id, shortName, name, description, priority, cover, featured, version, createdAt, updatedAt, questionCounts: counts.get(id) ?? { ...noCounts } };
   }
 
   private existing(id: string): repo.Category {
@@ -165,6 +165,26 @@ export class CategoryService {
   }
 
   /** Removes a category's cover image (#107), at its `version`; the image and its file are deleted. */
+  /**
+   * #109: features a category on the home page, or none (`null`), which
+   * brings back the daily rotation. A category without approved questions
+   * can be chosen; the home page skips it until it has some.
+   */
+  /**
+   * Features a category, or none (#109). `expectedCategoryId` is the one the
+   * Moderator saw featured: when another Moderator changed it since, nothing
+   * changes and the answer is `409 conflict`, so a stale page cannot undo
+   * their choice. Categories keep their `version`.
+   */
+  setFeatured(categoryId: string | null, expectedCategoryId: string | null): repo.Category | null {
+    const category = categoryId === null ? null : this.existing(categoryId);
+    if (repo.featuredCategoryId(this.db) !== (expectedCategoryId?.toLowerCase() ?? null)) {
+      throw new HttpError(409, 'conflict', 'Another Moderator changed the featured category. Reload the categories and try again.');
+    }
+    repo.setFeaturedCategory(this.db, category?.id ?? null, this.now());
+    return category;
+  }
+
   removeCover(id: string, version: number): ManagedCategory {
     const current = this.existing(id);
     if (current.version !== version) conflict();
