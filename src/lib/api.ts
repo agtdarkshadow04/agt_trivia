@@ -64,15 +64,22 @@ export interface PublicCategory {
   cover: CategoryCover | null;
 }
 
-/** A category's cover image (#107). */
+/** A category's cover image (#107), or a question's image (#108): the image's ID and its alt text. */
 export interface CategoryCover {
   imageId: string;
   alt: string;
 }
 
-/** Where the server serves an uploaded image (#107). */
+export type QuestionImage = CategoryCover;
+
+/** Where the server serves an uploaded image anyone may see (#107): a cover, or an approved question's image. */
 export function imageUrl(imageId: string) {
   return `/api/images/${encodeURIComponent(imageId)}`;
+}
+
+/** Where the server serves an image to a member who may read its question, approved or not (#108, SEC-9). */
+export function memberImageUrl(imageId: string) {
+  return `/api/member/images/${encodeURIComponent(imageId)}`;
 }
 
 export type QuizLength = 'short' | 'long' | 'all';
@@ -91,6 +98,8 @@ export interface PublicQuestion {
   unit: string;
   /** More than one answer is correct; which ones only the check says (#98). */
   multiAnswer: boolean;
+  /** #108: the question's image, or null. */
+  image: QuestionImage | null;
   authorCredit: string | null;
 }
 
@@ -171,6 +180,8 @@ export interface MemberQuestion {
   explanation: string;
   /** #106: an `http:` or `https:` link; empty for none. */
   sourceUrl: string;
+  /** #108: the question's image, or null; set through its own route. */
+  image: QuestionImage | null;
   createdBy: string | null;
   /** The author's display name, or null when they are gone or it was imported. */
   createdByName: string | null;

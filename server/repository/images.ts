@@ -1,7 +1,7 @@
 import { assertDataWrite } from '../dataWrite.js';
 import type { Database } from '../db.js';
 import type { StoredImage } from '../images.js';
-import type { ImageType } from '../../src/lib/validation.js';
+import type { ImageType, QuestionStatus } from '../../src/lib/validation.js';
 
 /** The `images` table (#107, DATA-9): what the server detected about each stored upload. */
 
@@ -40,9 +40,20 @@ export function deleteImage(db: Database, id: string) {
   db.connection.prepare('DELETE FROM images WHERE id = ?').run(id);
 }
 
-/** An image anyone may see (SEC-9): today, the cover of a category; categories are always public. */
+/**
+ * An image anyone may see (SEC-9): the cover of a category (categories are
+ * always public), or the image of an approved question (#108).
+ */
 export function publicImage(db: Database, id: string): ImageRow | null {
-  const row = db.connection.prepare('SELECT images.* FROM images JOIN categories ON categories.cover_image_id = images.id WHERE images.id = ?')
+  const row = db.connection.prepare(`SELECT images.* FROM images WHERE images.id = ? AND (
+      EXISTS (SELECT 1 FROM categories WHERE categories.cover_image_id = images.id)
+      OR EXISTS (SELECT 1 FROM questions WHERE questions.image_id = images.id AND questions.status = 'approved'))`)
     .get(id) as Row | undefined;
   return row ? toImage(row) : null;
+}
+
+/** The question an image belongs to (#108), for the check of who may see it while it is not approved. */
+export function imageQuestion(db: Database, id: string): { status: QuestionStatus; createdBy: string | null } | null {
+  const row = db.connection.prepare('SELECT status, created_by FROM questions WHERE image_id = ?').get(id) as { status: QuestionStatus; created_by: string | null } | undefined;
+  return row ? { status: row.status, createdBy: row.created_by } : null;
 }

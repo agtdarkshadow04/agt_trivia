@@ -186,3 +186,171 @@ describe('category covers (#107)', () => {
     }
   });
 });
+
+describe('question images (#108)', () => {
+  async function questionSetup(config = '') {
+    const s = await setup(config);
+    await createMember(s.context, 'image.editor', 'Editor');
+    await createMember(s.context, 'image.other', 'Editor');
+    const editor = await memberCookie(s.context, 'image.editor');
+    const other = await memberCookie(s.context, 'image.other');
+    const created = await s.app.inject({
+      method: 'POST', url: '/api/member/questions', headers: { cookie: editor, ...csrf },
+      payload: { categoryId: s.category.id, prompt: 'Which ship class is this?', choices: [{ text: 'Hauler', isCorrect: true }, { text: 'Fighter', isCorrect: false }] },
+    });
+    assert.equal(created.statusCode, 201, created.body);
+    const questionId = created.json().question.id as string;
+    const read = async (cookie = s.moderator) => (await s.app.inject({ url: `/api/member/questions/${questionId}`, headers: { cookie } })).json();
+    const putImage = async (cookie: string, fields: Record<string, string>, image: ReturnType<typeof png> | null, headers: Record<string, string> = csrf) => {
+      const body = multipart(fields, image);
+      return s.app.inject({ method: 'PUT', url: `/api/member/questions/${questionId}/image`, headers: { cookie, ...headers, ...body.headers }, payload: body.payload });
+    };
+    const act = async (cookie: string, verb: string) => s.app.inject({
+      method: 'POST', url: `/api/member/questions/${questionId}/${verb}`, headers: { cookie, ...csrf },
+      payload: verb === 'reject' ? { version: (await read()).version, reviewNote: 'Not yet.' } : { version: (await read()).version },
+    });
+    const images = () => (s.context.db.connection.prepare('SELECT count(*) AS n FROM images').get() as { n: number }).n;
+    return { ...s, editor, other, questionId, read, putImage, act, images };
+  }
+
+  it('shows an unapproved question\'s image only to its author and Moderators, and to everyone once approved (SEC-9)', async () => {
+    const s = await questionSetup();
+    try {
+      const response = await s.putImage(s.editor, { version: String((await s.read()).version), alt: '  A boxy ship seen from the side  ' }, png());
+      assert.equal(response.statusCode, 200, response.body);
+      const image = response.json().image;
+      assert.equal(image.alt, 'A boxy ship seen from the side');
+      assert.deepEqual(s.files(), [`${image.imageId}.png`]);
+      assert.equal(response.json().status, 'draft');
+
+      const member = (cookie: string) => s.app.inject({ url: `/api/member/images/${image.imageId}`, headers: { cookie } });
+      assert.equal((await s.app.inject(`/api/images/${image.imageId}`)).statusCode, 404, 'not public while a draft');
+      const own = await member(s.editor);
+      assert.equal(own.statusCode, 200);
+      assert.equal(own.headers['content-type'], 'image/png');
+      assert.equal(own.headers['x-content-type-options'], 'nosniff');
+      assert.deepEqual(own.rawPayload, testPng);
+      assert.equal((await member(s.moderator)).statusCode, 200);
+      assert.equal((await member(s.other)).statusCode, 404, 'another Editor');
+      assert.equal((await member(s.player)).statusCode, 404, 'a Player');
+      assert.equal((await s.app.inject(`/api/member/images/${image.imageId}`)).statusCode, 401, 'a visitor');
+
+      assert.equal((await s.act(s.editor, 'submit')).statusCode, 200);
+      assert.equal((await s.app.inject(`/api/images/${image.imageId}`)).statusCode, 404, 'not public while pending');
+      assert.equal((await s.act(s.moderator, 'approve')).statusCode, 200);
+      const served = await s.app.inject(`/api/images/${image.imageId}`);
+      assert.equal(served.statusCode, 200);
+      assert.equal(served.headers['content-disposition'], 'inline');
+      assert.equal((await member(s.other)).statusCode, 200, 'public images are served to every member');
+      const quiz = (await s.app.inject(`/api/categories/${s.category.id}/quiz?length=all`)).json();
+      assert.deepEqual(quiz.questions.find((question: { id: string }) => question.id === s.questionId).image, image);
+      assert.ok(quiz.questions.filter((question: { image: unknown }) => question.image === null).length > 0);
+
+      assert.equal((await s.act(s.moderator, 'unpublish')).statusCode, 200);
+      assert.equal((await s.app.inject(`/api/images/${image.imageId}`)).statusCode, 404, 'private again once unpublished');
+      assert.equal((await member(s.editor)).statusCode, 200);
+
+      // LOG-14: the image's ID, type and size and the changed field names, never the alt text.
+      const entry = s.context.logs.listAudit({}, null, 50).find((candidate) => candidate.action === 'setQuestionImage' && candidate.outcome === 'success')!;
+      assert.equal(entry.targetId, s.questionId);
+      assert.ok(!JSON.stringify(entry).includes('boxy'));
+      assert.ok(JSON.stringify(entry).includes(image.imageId));
+      assert.deepEqual((entry.details as { changed: string[] }).changed, ['image', 'alt']);
+    } finally {
+      await s.close();
+    }
+  });
+
+  it('replaces the image, changes only the alt text, keeps it through a content change, removes it, and deletes it with the question', async () => {
+    const s = await questionSetup();
+    try {
+      const first = (await s.putImage(s.editor, { version: String((await s.read()).version), alt: 'First' }, png())).json().image;
+      const second = await s.putImage(s.editor, { version: String((await s.read()).version), alt: 'Second' }, { data: testGif, type: 'image/gif', name: 'second.gif' });
+      assert.equal(second.statusCode, 200, second.body);
+      const replaced = second.json().image;
+      assert.notEqual(replaced.imageId, first.imageId);
+      assert.deepEqual(s.files(), [`${replaced.imageId}.gif`]);
+      assert.equal(s.images(), 1);
+      assert.equal((await s.app.inject({ url: `/api/member/images/${first.imageId}`, headers: { cookie: s.editor } })).statusCode, 404);
+
+      const altOnly = await s.putImage(s.editor, { version: String((await s.read()).version), alt: 'Renamed' }, null);
+      assert.equal(altOnly.statusCode, 200, altOnly.body);
+      assert.deepEqual(altOnly.json().image, { imageId: replaced.imageId, alt: 'Renamed' });
+
+      // Replacing the question's content leaves its image alone.
+      const current = await s.read();
+      const replacedContent = await s.app.inject({
+        method: 'PUT', url: `/api/member/questions/${s.questionId}`, headers: { cookie: s.editor, ...csrf },
+        payload: { version: current.version, categoryId: s.category.id, prompt: 'Which ship class is shown here?', choices: [{ text: 'Hauler', isCorrect: true }, { text: 'Explorer', isCorrect: false }] },
+      });
+      assert.equal(replacedContent.statusCode, 200, replacedContent.body);
+      assert.deepEqual(replacedContent.json().question.image, { imageId: replaced.imageId, alt: 'Renamed' });
+
+      const stale = await s.app.inject({ method: 'DELETE', url: `/api/member/questions/${s.questionId}/image?version=1`, headers: { cookie: s.editor, ...csrf } });
+      assert.equal(stale.statusCode, 409);
+      const removed = await s.app.inject({ method: 'DELETE', url: `/api/member/questions/${s.questionId}/image?version=${(await s.read()).version}`, headers: { cookie: s.editor, ...csrf } });
+      assert.equal(removed.statusCode, 200, removed.body);
+      assert.equal(removed.json().image, null);
+      assert.deepEqual(s.files(), []);
+      assert.equal(s.images(), 0);
+
+      const again = (await s.putImage(s.editor, { version: String((await s.read()).version), alt: 'Again' }, png())).json().image;
+      assert.deepEqual(s.files(), [`${again.imageId}.png`]);
+      const deleted = await s.app.inject({ method: 'DELETE', url: `/api/member/questions/${s.questionId}?version=${(await s.read()).version}`, headers: { cookie: s.editor, ...csrf } });
+      assert.equal(deleted.statusCode, 204, deleted.body);
+      assert.deepEqual(s.files(), []);
+      assert.equal(s.images(), 0);
+    } finally {
+      await s.close();
+    }
+  });
+
+  it('follows the edit rules: a rejected question becomes a draft, an approved one is locked for its Editor', async () => {
+    const s = await questionSetup();
+    try {
+      assert.equal((await s.act(s.editor, 'submit')).statusCode, 200);
+      assert.equal((await s.act(s.moderator, 'reject')).statusCode, 200);
+      const rejected = await s.putImage(s.editor, { version: String((await s.read()).version), alt: 'A ship' }, png());
+      assert.equal(rejected.statusCode, 200, rejected.body);
+      assert.equal(rejected.json().status, 'draft');
+
+      assert.equal((await s.act(s.editor, 'submit')).statusCode, 200);
+      assert.equal((await s.act(s.moderator, 'approve')).statusCode, 200);
+      const locked = await s.putImage(s.editor, { version: String((await s.read()).version), alt: 'Changed' }, null);
+      assert.equal(locked.statusCode, 403, locked.body);
+      const byModerator = await s.putImage(s.moderator, { version: String((await s.read()).version), alt: 'Changed' }, null);
+      assert.equal(byModerator.statusCode, 200, byModerator.body);
+      assert.equal(byModerator.json().status, 'approved', 'an approved question a Moderator changes stays approved');
+    } finally {
+      await s.close();
+    }
+  });
+
+  it('refuses Players, other Editors, requests without the CSRF header and bad uploads, writing nothing', async () => {
+    const s = await questionSetup('uploads:\n  maxImageBytes: 1024\n');
+    try {
+      const version = String((await s.read()).version);
+      const cases: [string, Awaited<ReturnType<typeof s.putImage>>, number, string][] = [
+        ['a Player', await s.putImage(s.player, { version, alt: 'x' }, png()), 403, 'forbidden'],
+        ['a visitor', await s.putImage('', { version, alt: 'x' }, png()), 401, 'unauthorized'],
+        ['another Editor', await s.putImage(s.other, { version, alt: 'x' }, png()), 404, 'not_found'],
+        ['no CSRF header', await s.putImage(s.editor, { version, alt: 'x' }, png(), {}), 403, 'csrf'],
+        ['SVG named .png', await s.putImage(s.editor, { version, alt: 'x' }, { data: svg, type: 'image/png', name: 'ship.png' }), 415, 'image_rejected'],
+        ['over uploads.maxImageBytes', await s.putImage(s.editor, { version, alt: 'x' }, png(Buffer.concat([testPng, Buffer.alloc(2048)]))), 413, 'file_too_large'],
+        ['no alt text', await s.putImage(s.editor, { version, alt: '' }, png()), 400, 'validation_failed'],
+        ['no image and none yet', await s.putImage(s.editor, { version, alt: 'x' }, null), 400, 'validation_failed'],
+        ['an old version', await s.putImage(s.editor, { version: String(Number(version) + 5), alt: 'x' }, png()), 409, 'conflict'],
+      ];
+      for (const [name, response, status, error] of cases) {
+        assert.equal(response.statusCode, status, `${name}: ${response.body}`);
+        assert.equal(response.json().error, error, name);
+      }
+      assert.deepEqual(s.files(), []);
+      assert.equal(s.images(), 0);
+      assert.equal((await s.read()).image, null);
+      assert.equal((await s.read()).version, Number(version));
+    } finally {
+      await s.close();
+    }
+  });
+});

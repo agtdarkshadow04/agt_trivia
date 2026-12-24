@@ -93,11 +93,15 @@ function toAnswer(row: AnswerRow): RunAnswer {
   };
 }
 
-/** The approved questions of the categories included in ranked runs: what a run draws from. */
+/**
+ * The approved questions of the categories included in ranked runs: what a
+ * run draws from. Questions with an image are left out (#108): its download
+ * would run against the clock.
+ */
 export function rankedPool(db: Database): { id: string; categoryId: string }[] {
   return db.connection.prepare(`SELECT questions.id AS id, questions.category_id AS categoryId
     FROM questions JOIN categories ON categories.id = questions.category_id
-    WHERE questions.status = 'approved' AND categories.ranked = 1 ORDER BY questions.id`).all() as { id: string; categoryId: string }[];
+    WHERE questions.status = 'approved' AND questions.image_id IS NULL AND categories.ranked = 1 ORDER BY questions.id`).all() as { id: string; categoryId: string }[];
 }
 
 /** The questions a member was shown in ranked runs since `since` (the cooldown). */
@@ -219,10 +223,10 @@ export interface RankedCategoryRow {
   ranked: boolean;
 }
 
-/** Every category with its approved questions and whether ranked runs draw from it, by name. */
+/** Every category with the approved questions ranked runs may draw (those without an image, #108) and whether they draw from it, by name. */
 export function rankedCategories(db: Database): RankedCategoryRow[] {
   const rows = db.connection.prepare(`SELECT categories.id AS id, short_name AS shortName, name, ranked,
-      (SELECT count(*) FROM questions WHERE questions.category_id = categories.id AND questions.status = 'approved') AS questionCount
+      (SELECT count(*) FROM questions WHERE questions.category_id = categories.id AND questions.status = 'approved' AND questions.image_id IS NULL) AS questionCount
     FROM categories ORDER BY name COLLATE NOCASE, id`).all() as (Omit<RankedCategoryRow, 'ranked'> & { ranked: number })[];
   return rows.map((row) => ({ ...row, ranked: row.ranked === 1 }));
 }

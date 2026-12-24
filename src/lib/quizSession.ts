@@ -1,4 +1,4 @@
-import type { AnswerCheck, PublicQuestion } from './api.js';
+import type { AnswerCheck, PublicQuestion, QuestionImage } from './api.js';
 import { parseNumberInput } from './numberInput.js';
 import type { CorrectAnswer, PlayerAnswer, QuestionType } from './questionTypes.js';
 import { rankFor, scorePercent, type Rank } from './quiz.js';
@@ -310,6 +310,8 @@ export interface ReviewItem {
   /** #106: the "Did you know?" Markdown and its source link; empty for none. */
   explanation: string;
   sourceUrl: string;
+  /** #108: the question's image, or null. */
+  image: QuestionImage | null;
 }
 
 /**
@@ -333,6 +335,7 @@ export function reviewAnswers(session: QuizSession): ReviewItem[] {
       questionId: question.id,
       type: question.type,
       prompt: question.prompt,
+      image: question.image,
       chosen: texts(answer.answer.choiceIds ?? []),
       correct: texts(key?.correctChoiceIds ?? []),
       number: answer.answer.number ?? null,

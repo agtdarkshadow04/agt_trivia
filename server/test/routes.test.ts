@@ -47,7 +47,7 @@ describe('the route table', () => {
       const before = totalChanges(context);
       const query = Object.entries(queries).find(([suffix]) => route.url.endsWith(suffix))?.[1] ?? '';
       const id = route.url.startsWith('/api/member/questions/') ? questions[0].id : route.url.startsWith('/api/member/ranked/runs/') ? run.id
-        : route.url.startsWith('/api/images/') ? imageId : category.id;
+        : route.url.startsWith('/api/images/') || route.url.startsWith('/api/member/images/') ? imageId : category.id;
       const url = route.url.replace(':id', id);
       const response = await app.inject({ url: `${url}${query}`, headers: credentials[route.auth] });
       assert.equal(response.statusCode, 200, route.url);

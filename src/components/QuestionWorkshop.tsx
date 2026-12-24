@@ -1,14 +1,14 @@
 import { type FormEvent, useCallback, useEffect, useId, useState } from 'react';
-import type { MemberQuestion, MemberQuestionStatus, MemberSession, PublicCategory } from '../lib/api';
-import { roleAtLeast } from '../lib/api';
+import type { MemberQuestion, MemberQuestionStatus, MemberSession, PublicCategory, QuestionImage } from '../lib/api';
+import { memberImageUrl, roleAtLeast } from '../lib/api';
 import { fieldErrorText, type FieldError } from '../lib/errors';
-import { changeQuestionStatus, createQuestion, deleteQuestion, listQuestions, rejectQuestion, replaceQuestion } from '../lib/playerApi';
+import { changeQuestionStatus, createQuestion, deleteQuestion, listQuestions, rejectQuestion, removeQuestionImage, replaceQuestion, setQuestionImage } from '../lib/playerApi';
 import { AVAILABLE_QUESTION_TYPES, type QuestionType } from '../lib/questionTypes';
 import { parseNumberInput } from '../lib/numberInput';
 import { moveInList } from '../lib/quizSession';
 import { canAddAcceptedAnswer, canAddChoice, canAddItem, canAddPair, canRemoveAcceptedAnswer, canRemoveChoice, canRemoveItem, canRemovePair, choiceLetter, draftBody, draftErrors, draftFromQuestion, emptyDraft, type QuestionDraft } from '../lib/questionForm';
 import { allowedQuestionActions, canChangeCredit, defaultCredit, type QuestionAction } from '../lib/questionRules';
-import { codePointCount, errorsOf, explanationText, isWebUrl, questionLimits, questionNotices, reviewNoteError } from '../lib/validation';
+import { codePointCount, errorsOf, explanationText, imageAltError, imageFileError, imageLimits, IMAGE_TYPES, isWebUrl, megabytes, questionLimits, questionNotices, reviewNoteError } from '../lib/validation';
 import { formatTranslation } from '../translations';
 import { matchingAnswer } from '../lib/answerMatching';
 import { BlankedPrompt, isTextType, pairsText, useAcceptedText, useChoiceText, useNumericKeyText } from './AnswerParts';
@@ -16,7 +16,8 @@ import { ConfirmDialog, Dialog } from './Dialog';
 import { Explanation } from './Explanation';
 import { formErrors, noFormErrors, SelectField, TextAreaField, TextField } from './Field';
 import { useI18n } from './I18n';
-import { ArrowDownIcon, ArrowLeftIcon, ArrowUpIcon, CheckCircleIcon, PencilIcon, PlusIcon, RotateCcwIcon, SendIcon, TrashIcon, XCircleIcon } from './Icons';
+import { ArrowDownIcon, ArrowLeftIcon, ArrowUpIcon, CheckCircleIcon, ImageIcon, PencilIcon, PlusIcon, RotateCcwIcon, SendIcon, TrashIcon, XCircleIcon } from './Icons';
+import { QuestionImageView } from './QuestionImage';
 import { ReportsPanel } from './QuestionReports';
 import { useViewHeading } from './useViewHeading';
 
@@ -54,7 +55,7 @@ function Guidelines() {
 }
 
 /** The question as players see it once they have answered: the correct answers marked in words and with an icon. */
-function QuestionPreview({ draft, credit, categoryName }: { draft: QuestionDraft; credit: string; categoryName: string }) {
+function QuestionPreview({ draft, credit, categoryName, image }: { draft: QuestionDraft; credit: string; categoryName: string; image: QuestionImage | null }) {
   const { t, decimal } = useI18n();
   const choiceText = useChoiceText();
   const numericKeyText = useNumericKeyText();
@@ -80,6 +81,7 @@ function QuestionPreview({ draft, credit, categoryName }: { draft: QuestionDraft
           {draft.type === 'ordering' ? t.quiz.putInOrder : draft.type === 'matching' ? t.quiz.matchItems : draft.type === 'numeric' ? t.quiz.typeNumber : draft.type === 'short_answer' ? t.quiz.typeAnswer : draft.type === 'fill_blank' ? t.quiz.fillBlank : correct > 1 ? t.quiz.selectAll : t.quiz.selectOne}
         </p>
         <p className="question-prompt preview-prompt" lang="en">{prompt ? (draft.type === 'fill_blank' ? <BlankedPrompt prompt={prompt} /> : prompt) : t.authoring.previewEmpty}</p>
+        <QuestionImageView image={image} member />
         {isTextType(draft.type) ? (
           <p className="preview-number">
             <CheckCircleIcon />
@@ -575,6 +577,7 @@ function QuestionForm({ member, categories, question, onDone, onBack }: {
             ) : (
               <p className="field-help">{formatTranslation(t.authoring.creditFixed, { name: (question ? question.authorCredit : ownCredit) || '—' })}</p>
             )}
+            {!question && <p className="field-help">{t.authoring.imageLater}</p>}
             <div className="form-actions">
               <button className="button button-primary" type="submit" disabled={busy}>{busy ? t.authoring.saving : question ? t.authoring.saveChanges : t.authoring.save}</button>
               {maySubmit && (
@@ -584,7 +587,7 @@ function QuestionForm({ member, categories, question, onDone, onBack }: {
           </form>
         </div>
         <div className="question-side-column">
-          <QuestionPreview draft={draft} credit={withCredit ? draft.authorCredit : (question ? question.authorCredit ?? '' : ownCredit)} categoryName={categoryName} />
+          <QuestionPreview draft={draft} credit={withCredit ? draft.authorCredit : (question ? question.authorCredit ?? '' : ownCredit)} categoryName={categoryName} image={question?.image ?? null} />
           <Guidelines />
         </div>
       </div>
@@ -639,14 +642,17 @@ const actionIcons: Partial<Record<QuestionAction, typeof PencilIcon>> = {
 };
 
 /** One question in a list: its text, answers, status, note and the member's actions. */
-function QuestionCard({ question, member, categoryName, showAuthor, openAction, onAction }: {
+function QuestionCard({ question, member, categoryName, showAuthor, openAction, imageOpen, onAction, onImage }: {
   question: MemberQuestion;
   /** The action whose dialog is open for this question, if any. */
   openAction: QuestionAction | null;
+  /** Whether its image dialog is open (#108). */
+  imageOpen: boolean;
   member: MemberSession;
   categoryName: string;
   showAuthor: boolean;
   onAction(action: QuestionAction): void;
+  onImage(): void;
 }) {
   const { t } = useI18n();
   const id = useId();
@@ -667,6 +673,7 @@ function QuestionCard({ question, member, categoryName, showAuthor, openAction, 
       </div>
       <p className="question-card-type">{t.authoring.types[question.type as keyof typeof t.authoring.types] ?? question.type}</p>
       <h2 id={`${id}-prompt`} className="question-card-prompt" lang="en">{question.type === 'fill_blank' ? <BlankedPrompt prompt={question.prompt} /> : question.prompt}</h2>
+      <QuestionImageView image={question.image} member small />
       {isTextType(question.type) ? (
         <p className="question-card-number" lang="en">{acceptedText(question.acceptedAnswers)}</p>
       ) : question.type === 'ordering' ? (
@@ -718,7 +725,7 @@ function QuestionCard({ question, member, categoryName, showAuthor, openAction, 
             const Icon = actionIcons[action]!;
             const primary = action === 'approve' || action === 'submit';
             const danger = action === 'delete' || action === 'reject';
-            return (
+            const button = (
               <button
                 key={action}
                 className={`button ${primary ? 'button-primary' : danger ? 'button-danger' : 'button-secondary'} button-with-icon`}
@@ -729,6 +736,13 @@ function QuestionCard({ question, member, categoryName, showAuthor, openAction, 
                 <Icon />{t.authoring.actions[action]}
               </button>
             );
+            // #108: whoever may change the question may change its image.
+            return action !== 'edit' ? button : [
+              button,
+              <button key="image" className="button button-secondary button-with-icon" type="button" aria-haspopup="dialog" aria-expanded={imageOpen} onClick={onImage}>
+                <ImageIcon />{t.authoring.imageAction}
+              </button>,
+            ];
           })}
         </div>
       )}
@@ -736,12 +750,129 @@ function QuestionCard({ question, member, categoryName, showAuthor, openAction, 
   );
 }
 
+/**
+ * A question's image and its alt text (#108): a new file replaces the
+ * current image; without one, only the alt text changes. There is no preview
+ * of a chosen file (the CSP's `img-src` is `'self'`), only of the current image.
+ */
+function QuestionImageDialog({ question, maxImageBytes, onSaved, onClose }: {
+  question: MemberQuestion;
+  maxImageBytes: number;
+  onSaved(message: string): void;
+  onClose(): void;
+}) {
+  const { t, number } = useI18n();
+  const id = useId();
+  const [file, setFile] = useState<File | null>(null);
+  const [alt, setAlt] = useState(question.image?.alt ?? '');
+  const [errors, setErrors] = useState(noFormErrors);
+  const [busy, setBusy] = useState(false);
+  const [confirmRemove, setConfirmRemove] = useState(false);
+
+  async function submit(event: FormEvent) {
+    event.preventDefault();
+    // FE-6: the server's own checks first; it checks the file's contents again.
+    const problems = errorsOf(
+      file ? imageFileError(file, maxImageBytes) : question.image ? null : imageFileError({ size: 0, type: '' }, maxImageBytes),
+      imageAltError(alt),
+    );
+    setErrors(formErrors(problems, t));
+    if (problems.length) return;
+    setBusy(true);
+    try {
+      await setQuestionImage(question.id, question.version, file, alt);
+      onSaved(t.authoring.imageSaved);
+    } catch (cause) {
+      setErrors(formErrors(cause, t));
+      setBusy(false);
+    }
+  }
+
+  async function remove() {
+    setBusy(true);
+    try {
+      await removeQuestionImage(question.id, question.version);
+      onSaved(t.authoring.imageRemoved);
+    } catch (cause) {
+      setConfirmRemove(false);
+      setErrors(formErrors(cause, t));
+      setBusy(false);
+    }
+  }
+
+  // The confirmation replaces the form, so opening it forgets the chosen file: a file no longer shown must never be uploaded.
+  if (confirmRemove) {
+    return (
+      <ConfirmDialog
+        title={t.authoring.removeImageTitle}
+        description={t.authoring.removeImageText}
+        confirmLabel={t.authoring.removeImage}
+        danger
+        busy={busy}
+        onConfirm={() => void remove()}
+        onCancel={() => setConfirmRemove(false)}
+      />
+    );
+  }
+
+  return (
+    <Dialog
+      title={t.authoring.imageTitle}
+      eyebrow={t.authoring.eyebrow}
+      onClose={() => { if (!busy) onClose(); }}
+      footer={(
+        <>
+          <button className="button button-primary" type="submit" form={id} disabled={busy}>{busy ? t.authoring.saving : t.authoring.saveImage}</button>
+          {question.image && (
+            <button className="button button-danger" type="button" disabled={busy} onClick={() => { setFile(null); setConfirmRemove(true); }}>{t.authoring.removeImage}</button>
+          )}
+          <button className="button button-secondary" type="button" disabled={busy} onClick={onClose}>{t.common.cancel}</button>
+        </>
+      )}
+    >
+      <p className="question-card-prompt" lang="en">{question.type === 'fill_blank' ? <BlankedPrompt prompt={question.prompt} /> : question.prompt}</p>
+      <p className="field-help">{t.authoring.imageRanked}</p>
+      {errors.form && <p className="error-note" role="alert">{errors.form}</p>}
+      <form id={id} className="stack-form" noValidate onSubmit={(event) => void submit(event)}>
+        <TextField
+          label={t.fields.image}
+          type="file"
+          accept={IMAGE_TYPES.join(',')}
+          required={!question.image}
+          help={formatTranslation(question.image ? t.authoring.imageReplaceHelp : t.authoring.imageHelp, { size: number(megabytes(maxImageBytes)) })}
+          error={errors.fields.image}
+          onChange={(event) => setFile(event.target.files?.[0] ?? null)}
+        />
+        <TextAreaField
+          label={t.fields.alt}
+          value={alt}
+          rows={2}
+          lang="en"
+          maxLength={imageLimits.alt.max * 2}
+          required
+          help={t.authoring.imageAltHelp}
+          error={errors.fields.alt}
+          onChange={(event) => setAlt(event.target.value)}
+        />
+        {question.image ? (
+          <figure className="cover-preview">
+            <img className="question-image-current" src={memberImageUrl(question.image.imageId)} alt={question.image.alt} lang="en" />
+            <figcaption>{t.authoring.imageCurrent}</figcaption>
+          </figure>
+        ) : <p className="empty-note">{t.authoring.noImage}</p>}
+      </form>
+    </Dialog>
+  );
+}
+
 const statusFilters: (MemberQuestionStatus | '')[] = ['', 'draft', 'pending', 'approved', 'rejected'];
 
-export function QuestionWorkshop({ mode, member, categories, onChanged }: {
+export function QuestionWorkshop({ mode, member, categories, maxImageBytes, onChanged }: {
   mode: Mode;
   member: MemberSession;
   categories: PublicCategory[];
+  /** `uploads.maxImageBytes`, for the image dialog's own check (#108). */
+  maxImageBytes: number;
   /** After every change, so the header's review count can follow. */
   onChanged(): void;
 }) {
@@ -762,6 +893,7 @@ export function QuestionWorkshop({ mode, member, categories, onChanged }: {
   const [editing, setEditing] = useState<MemberQuestion | 'new' | null>(null);
   const [rejecting, setRejecting] = useState<MemberQuestion | null>(null);
   const [deleting, setDeleting] = useState<MemberQuestion | null>(null);
+  const [imaging, setImaging] = useState<MemberQuestion | null>(null);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState('');
   const [notices, setNotices] = useState<string[]>([]);
@@ -952,7 +1084,9 @@ export function QuestionWorkshop({ mode, member, categories, onChanged }: {
                 categoryName={categoryName(question.categoryId)}
                 showAuthor={review || everyone}
                 openAction={rejecting?.id === question.id ? 'reject' : deleting?.id === question.id ? 'delete' : null}
+                imageOpen={imaging?.id === question.id}
                 onAction={(action) => { if (!busy) void act(question, action); }}
+                onImage={() => { if (!busy) { setMessage(''); setActionError(''); setImaging(question); } }}
               />
             </li>
           ))}
@@ -968,6 +1102,14 @@ export function QuestionWorkshop({ mode, member, categories, onChanged }: {
           question={rejecting}
           onCancel={() => setRejecting(null)}
           onRejected={() => { setRejecting(null); done(t.authoring.rejected); }}
+        />
+      )}
+      {imaging && (
+        <QuestionImageDialog
+          question={imaging}
+          maxImageBytes={maxImageBytes}
+          onClose={() => setImaging(null)}
+          onSaved={(text) => { setImaging(null); done(text); }}
         />
       )}
       {review && <ReportsPanel onChanged={onChanged} />}

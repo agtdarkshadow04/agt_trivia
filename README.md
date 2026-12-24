@@ -211,14 +211,14 @@ Settings come from three places:
 | `storage.databaseFile` | `agt-trivia.sqlite` | The SQLite database, relative to `storage.dataDir` |
 | `storage.logDatabaseFile` | `logs.sqlite` | The log store (server log and audit log), relative to `storage.dataDir`; never in backups |
 | `storage.backupsDir` | `backups` | Pre-restore backups and the temporary files of backups and restores, relative to `storage.dataDir` |
-| `storage.uploadsDir` | `uploads` | Uploaded images (category covers), relative to `storage.dataDir`; part of every backup |
+| `storage.uploadsDir` | `uploads` | Uploaded images (category covers and question images), relative to `storage.dataDir`; part of every backup |
 | `session.ttlHours` | `12` | How long an Admin or member sign-in lasts, in hours (1–168) |
 | `session.secureCookie` | `auto` | Whether the session cookie is `Secure`: `auto` (when the request came over HTTPS; behind a proxy that needs `server.trustProxy`), `true` or `false` |
 | `rateLimits.login` | 10 per 15 minutes | Admin and member sign-in and both password changes, each counted separately, per client address |
 | `rateLimits.setup` | 10 per 15 minutes | First-run setup, per client address |
 | `rateLimits.adminUploads` | 120 per 15 minutes | Backup previews and restores, and the sheet import, per client address |
 | `rateLimits.quizChecks` | 600 per 15 minutes | Practice answers checked by the server, one per question played, per client address |
-| `rateLimits.imageUploads` | 120 per 15 minutes | Image uploads by Moderators (category covers), per client address |
+| `rateLimits.imageUploads` | 120 per 15 minutes | Image uploads (category covers and question images), per client address |
 | `iam.baseUrl` | — | The AGT IAM address for [AGT sign-in](#agt-sign-in): `https://`, or `http://` only to localhost |
 | `iam.appId` | — | The App ID AGT IAM registered for this installation |
 | `iam.timeoutSeconds` | `10` | How long an AGT sign-in waits for AGT IAM (1–30) |
@@ -393,12 +393,13 @@ remaining question's time has run out is closed by the server and counts, with t
 The **Ranked board** (`/?page=board`, linked from the category list, Ranked and its totals) is public while Ranked
 mode is on. **My scores** shows a member's rating, rank, number of runs, accuracy and their latest runs (totals only).
 The Admin sets Ranked mode in the dashboard's **Settings** tab, which also lists every category under **Ranked
-categories**: untick one to leave it out of ranked runs. New categories are included.
+categories**: untick one to leave it out of ranked runs. New categories are included. Each category's count there
+leaves out questions with an image, which ranked runs never draw.
 
 The server runs every ranked run:
 
-- A run is `ranked.questionsPerRun` questions (10 by default), drawn from every category the Admin includes (all of
-  them, until the Admin leaves some out) and spread across them, so one large category cannot fill a run. A member
+- A run is `ranked.questionsPerRun` questions (10 by default), drawn from the approved questions without an image
+  in every category the Admin includes (all of them, until the Admin leaves some out) and spread across them, so one large category cannot fill a run. A member
   is not shown a ranked question again within `ranked.cooldownDays` (14 by default); when too few unseen questions
   remain, Ranked mode says to come back later.
 - Questions come one at a time, timed by the server. Each has `ranked.secondsPerQuestion` (20 by default) times its
@@ -446,6 +447,16 @@ question has none. **Save draft** keeps it; **Save and submit**
 sends it for review. Players see the question credited to the author's display name ("Submitted by …"); only
 Moderators can change or remove the credit. A question whose text another question of the category already has
 gets a notice, not an error.
+
+Any question can have an **image** (for example "Which ship class is this?"): once the question is saved, **Image** on
+its card sets one, under the same rules as a category's cover image (PNG, JPEG, WebP or GIF of at most
+`uploads.maxImageBytes`, checked by its contents, never SVG), with required **alt text** that describes the image
+without giving the answer away. Whoever may change the question may change its image: a new file replaces it, the alt
+text can change alone, and **Remove image** deletes it; deleting the question deletes its image too. Players see the
+image under the question, sized for phones, in practice and in the answer review; a question takes no answer until
+its image has loaded (or 15 seconds have passed). **Questions with an image are not used in ranked runs**, where the
+download would count against the clock; the image dialog says so. Until the question is approved, only its author
+and Moderators can load the image.
 
 A question has one of these types:
 
@@ -594,7 +605,7 @@ The **Backup & restore** tab of the dashboard downloads a backup and restores on
 
 - `database.sqlite`: a consistent copy of the database (the Admin account and the dashboard settings; categories,
   questions, members and their score histories; the generated key that signs quiz attempts), without sessions;
-- `uploads/`: every uploaded image the database uses (category covers);
+- `uploads/`: every uploaded image the database uses (category covers and question images);
 - `config.yaml`, when the server has one;
 - `manifest.json`: the app and schema versions, the time, and each file's size and SHA-256 checksum.
 
@@ -684,9 +695,10 @@ one.
   answers can't be read from the network traffic before answering.
 - Everything members write is plain text: questions, choices, categories, review notes, report notes and display
   names. It is shown through React's escaping, never as HTML: no Markdown, no links and no images.
-- Uploaded images (category covers, Moderators only) must be PNG, JPEG, WebP or GIF by their contents, never SVG;
+- Uploaded images (category covers by Moderators, question images by whoever may change the question) must be PNG, JPEG, WebP or GIF by their contents, never SVG;
   a declared type or file name that says otherwise is refused, and the size limit applies while the file arrives. They
-  are stored under names the server makes up and served as images (`Content-Disposition: inline`, `nosniff`).
+  are stored under names the server makes up and served as images (`Content-Disposition: inline`, `nosniff`). The
+  image of a question that is not approved is served only to its author and Moderators.
 - The [sheet import](#importing-the-google-sheet) accepts only from the Admin two CSV files of at most 1 MiB each,
   checked as UTF-8 text. They are parsed in memory and never written to disk, stored or served.
 

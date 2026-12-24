@@ -328,7 +328,8 @@ export class RankedService {
         continue;
       }
       const question = answer.questionId ? getQuestion(this.db, answer.questionId) : null;
-      if (!question || question.status !== 'approved') {
+      // #108: a question that gained an image since the draw is left out too, as long as it has not been shown.
+      if (!question || question.status !== 'approved' || (answer.status === 'pending' && question.image)) {
         repo.closeAnswer(this.db, run.id, answer.position, { status: 'left_out' }, now);
         continue;
       }

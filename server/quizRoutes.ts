@@ -1,5 +1,6 @@
 import type { AnswerCheck, PublicCategory, PublicQuiz, QuizLength } from '../src/lib/api.js';
 import { Type } from '@sinclair/typebox';
+import type { FastifyReply, FastifyRequest } from 'fastify';
 import { isUuidV4 } from '../src/lib/api.js';
 import { correctAnswer, gradeAnswer, isMultiAnswer } from '../src/lib/grading.js';
 import type { PlayerAnswer } from '../src/lib/questionTypes.js';
@@ -13,7 +14,7 @@ import { approvedQuestions, getQuestion, type Question } from './repository/ques
 import { createReadStream, existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { uploadsDir } from './images.js';
-import { publicImage } from './repository/images.js';
+import { publicImage, type ImageRow } from './repository/images.js';
 import { readSettings } from './repository/settings.js';
 import type { RouteDefinition } from './routes.js';
 import * as S from './schemas.js';
@@ -62,13 +63,13 @@ export function playableQuestion(question: Question, random: () => number) {
     default:
       break;
   }
-  return { type: question.type, prompt: question.prompt, choices, matches, unit: question.numeric?.unit ?? '', multiAnswer: isMultiAnswer(question) };
+  return { type: question.type, prompt: question.prompt, choices, matches, unit: question.numeric?.unit ?? '', multiAnswer: isMultiAnswer(question), image: question.image };
 }
 
 /** A question as visitors see it in a quiz (API-3). The answer is checked by `checkAnswer()` once the player locks it (#98). */
 function publicQuestion(question: Question, random: () => number) {
-  const { type, prompt, choices, matches, unit, multiAnswer } = playableQuestion(question, random);
-  return { id: question.id, type, prompt, choices, matches, unit, multiAnswer, authorCredit: question.authorCredit };
+  const { type, prompt, choices, matches, unit, multiAnswer, image } = playableQuestion(question, random);
+  return { id: question.id, type, prompt, choices, matches, unit, multiAnswer, image, authorCredit: question.authorCredit };
 }
 
 /** A random quiz from a category's approved questions, each with its choices shuffled; `random` is for tests. */
@@ -111,6 +112,24 @@ export function checkAnswer(context: AppContext, body: { attemptToken: string; q
   return { questionId: question.id, correct: gradeAnswer(question, body.answer), ...correctAnswer(question), explanation: question.explanation, sourceUrl: question.sourceUrl };
 }
 
+/**
+ * Sends a stored image (SEC-9): its detected type, `inline`, `nosniff`, and
+ * its SHA-256 as the ETag; `404 not_found` when there is none to send.
+ */
+export function sendImage(context: AppContext, request: FastifyRequest, reply: FastifyReply, image: ImageRow | null) {
+  const file = image ? join(uploadsDir(context), image.fileName) : '';
+  if (!image || !existsSync(file)) throw new HttpError(404, 'not_found', 'No such image.');
+  const etag = `"${image.sha256}"`;
+  reply.header('etag', etag).header('cache-control', 'no-cache');
+  if (request.headers['if-none-match'] === etag) return reply.code(304).send();
+  return reply
+    .header('content-type', image.mimeType)
+    .header('content-length', image.sizeBytes)
+    .header('content-disposition', 'inline')
+    .header('x-content-type-options', 'nosniff')
+    .send(createReadStream(file));
+}
+
 export const quizRoutes: readonly RouteDefinition[] = [
   {
     method: 'GET',
@@ -119,23 +138,12 @@ export const quizRoutes: readonly RouteDefinition[] = [
     writesData: false,
     operationId: 'getImage',
     tag: 'public',
-    summary: 'Return an uploaded image that is in use, such as a category cover.',
-    description: 'Served with its detected type, `Content-Disposition: inline` and `nosniff` (SEC-9). An image nothing public uses answers 404. The `ETag` is its SHA-256; a matching `If-None-Match` answers 304.',
+    summary: 'Return an uploaded image anyone may see: a category cover or the image of an approved question.',
+    description: 'Served with its detected type, `Content-Disposition: inline` and `nosniff` (SEC-9). An image nothing public uses answers 404: the image of a question that is not approved is only served by `getMemberImage` (#108). The `ETag` is its SHA-256; a matching `If-None-Match` answers 304.',
     schema: { params: S.ImageIdParams, response: { 200: S.ImageFile, 304: Type.Null({ description: 'Not modified.' }) } },
     handler: (context, request, reply) => {
       const { id } = request.params as { id: string };
-      const image = isUuidV4(id) ? publicImage(context.db, id.toLowerCase()) : null;
-      const file = image ? join(uploadsDir(context), image.fileName) : '';
-      if (!image || !existsSync(file)) throw new HttpError(404, 'not_found', 'No such image.');
-      const etag = `"${image.sha256}"`;
-      reply.header('etag', etag).header('cache-control', 'no-cache');
-      if (request.headers['if-none-match'] === etag) return reply.code(304).send();
-      return reply
-        .header('content-type', image.mimeType)
-        .header('content-length', image.sizeBytes)
-        .header('content-disposition', 'inline')
-        .header('x-content-type-options', 'nosniff')
-        .send(createReadStream(file));
+      return sendImage(context, request, reply, isUuidV4(id) ? publicImage(context.db, id.toLowerCase()) : null);
     },
   },
   {

@@ -153,6 +153,7 @@ describe('the public quiz reads (API-3)', () => {
       matches: [],
       unit: '',
       multiAnswer: false,
+      image: null,
       authorCredit: null,
     });
     // #98: no answer key until an answer is checked.
@@ -418,7 +419,7 @@ describe('every question type in storage, the draw and the check (#100)', () => 
     // Over the HTTP route too: only the declared fields leave the server.
     const response = await app.inject({ method: 'GET', url: `/api/categories/${categoryId}/quiz?length=all` });
     for (const question of response.json().questions) {
-      assert.deepEqual(Object.keys(question).sort(), ['authorCredit', 'choices', 'id', 'matches', 'multiAnswer', 'prompt', 'type', 'unit']);
+      assert.deepEqual(Object.keys(question).sort(), ['authorCredit', 'choices', 'id', 'image', 'matches', 'multiAnswer', 'prompt', 'type', 'unit']);
     }
   });
 
