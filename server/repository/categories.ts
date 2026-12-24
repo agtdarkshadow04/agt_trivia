@@ -19,6 +19,8 @@ export interface Category {
   questionCount: number;
   /** The cover image and its alt text (#107), or null. */
   cover: { imageId: string; alt: string } | null;
+  /** #109: a Moderator features it on the home page. */
+  featured: boolean;
 }
 
 interface CategoryRow {
@@ -33,6 +35,7 @@ interface CategoryRow {
   question_count: number;
   cover_image_id: string | null;
   cover_alt: string;
+  featured: number;
 }
 
 const selectCategories = `SELECT categories.*,
@@ -51,6 +54,7 @@ function toCategory(row: CategoryRow): Category {
     updatedAt: row.updated_at,
     questionCount: row.question_count,
     cover: row.cover_image_id ? { imageId: row.cover_image_id, alt: row.cover_alt } : null,
+    featured: row.featured === 1,
   };
 }
 
@@ -152,4 +156,38 @@ export function setCategoryCover(db: Database, id: string, version: number, cove
   assertDataWrite();
   return db.connection.prepare('UPDATE categories SET cover_image_id = ?, cover_alt = ?, version = version + 1, updated_at = ? WHERE id = ? AND version = ?')
     .run(cover?.imageId ?? null, cover?.alt ?? '', now.toISOString(), id, version).changes === 1;
+}
+
+/**
+ * #109: features `id` on the home page, or no category for null; any other
+ * featured category stops being featured. A category's version stays: being
+ * featured is not part of what its edit form changes.
+ */
+export function setFeaturedCategory(db: Database, id: string | null, now = new Date()) {
+  assertDataWrite();
+  db.transaction(() => {
+    db.connection.prepare('UPDATE categories SET featured = 0, updated_at = ? WHERE featured = 1 AND id IS NOT ?').run(now.toISOString(), id);
+    if (id) db.connection.prepare('UPDATE categories SET featured = 1, updated_at = ? WHERE id = ? AND featured = 0').run(now.toISOString(), id);
+  });
+}
+
+/** #109: the community's numbers: approved questions, the categories with any, and the writers credited with one. */
+export function communityNumbers(db: Database) {
+  return db.connection.prepare(`SELECT count(*) AS questionCount,
+    count(DISTINCT category_id) AS categoryCount,
+    count(DISTINCT CASE WHEN created_by IS NOT NULL THEN 'member:' || created_by
+      WHEN author_credit IS NOT NULL THEN 'credit:' || lower(author_credit) END) AS writerCount
+    FROM questions WHERE status = 'approved'`).get() as { questionCount: number; categoryCount: number; writerCount: number };
+}
+
+/** #109: the latest approved questions, newest first, with their category; prompts only, never answers. */
+export function recentlyApproved(db: Database, limit: number) {
+  return db.connection.prepare(`SELECT questions.id AS id, questions.type AS type, questions.prompt AS prompt,
+    questions.author_credit AS authorCredit, questions.approved_at AS approvedAt,
+    categories.short_name AS shortName, categories.name AS categoryName
+    FROM questions JOIN categories ON categories.id = questions.category_id
+    WHERE questions.status = 'approved' AND questions.approved_at IS NOT NULL
+    ORDER BY questions.approved_at DESC, questions.id LIMIT ?`).all(limit) as {
+    id: string; type: string; prompt: string; authorCredit: string | null; approvedAt: string; shortName: string; categoryName: string;
+  }[];
 }

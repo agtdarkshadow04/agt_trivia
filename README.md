@@ -317,7 +317,15 @@ Questions belong to **categories**, each with a short name (used in links), a na
 all of them. Questions are drafted, reviewed and approved by members; only **approved** questions are ever shown to
 players, and review notes never are.
 
-Visitors play at `/`:
+The **home page** at `/` shows:
+
+- **Today's category**, a different playable category each day (UTC), or the **Featured category** a Moderator
+  chose;
+- the archive's numbers: approved questions, the categories that have some, and the writers credited with one;
+- the top three of the ranked board, while Ranked mode is on;
+- the five questions approved most recently, with their category (prompts only, never the answers).
+
+**Browse every category** opens the category list (`/?page=play`), where visitors play:
 
 1. **Choose a category.** Categories are listed by priority, then by name, with their short name, number of
    questions and description. A category without approved questions is shown but cannot be chosen. **Find a
@@ -335,13 +343,13 @@ Visitors play at `/`:
    (75 % or more), Seasoned Traveller (50 % or more) or Pathfinder. The rank comes from the exact score, and the
    percentage shows 100 % only for a perfect score (199 of 200 is 99 %). **Review your answers** lists every
    question with your answer and the correct one. **Replay category** draws a new quiz from the same category;
-   **Choose another** returns to the list. **Share result** opens the device's share sheet with a short summary
+   **Choose another** returns to the category list. **Share result** opens the device's share sheet with a short summary
    (the category, the score, the percentage and the rank) and the category's link, or copies it to the clipboard;
    where neither works, it shows the text to copy by hand. Nothing is sent to the server.
 
 A link to a category opens it directly: `/?category=<short name>`, ignoring case (for example `/?category=space`).
-An unknown or empty category falls back to the list with a notice. Back and Forward move between the list and the
-categories.
+An unknown or empty category falls back to the category list with a notice. Back and Forward move between the home
+page, the list and the categories.
 
 Once an answer is locked in, leaving the quiz before its results (the Categories button, the logo, a header link or
 the browser's Back) first asks **Leave this quiz?**: **Keep playing** returns to the question, **Leave quiz** goes
@@ -517,7 +525,12 @@ their status, to the category you choose; members' saved scores keep the old cat
 same text as one already in the target, the page says how many, so you can check them under **My questions**. Players see a new category as soon as it exists, but can
 choose it only once it has approved questions.
 
-**Cover image** on a category's card sets the picture players see on that category's card on the home page: a PNG,
+**Feature on the home page** on a category's card makes it the home page's **Featured category** instead of the
+day's; only one category is featured at a time, and **Stop featuring** brings the daily rotation back. A featured
+category without approved questions is skipped until it has some.
+
+**Cover image** on a category's card sets the picture players see on that category's card in the category list and
+on the home page: a PNG,
 JPEG, WebP or GIF of at most `uploads.maxImageBytes` (10 MiB by default), with **alt text** that describes it for
 players who cannot see it (required, up to 300 characters). The server checks each file by its contents, so an SVG
 or any other file is refused whatever its name. With a cover set, you can change the alt text alone, choose a new

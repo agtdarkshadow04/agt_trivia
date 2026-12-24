@@ -28,7 +28,7 @@ async function signIn(page: Page, username: string) {
   await page.getByLabel('Username').fill(username);
   await page.getByLabel('Password').fill(password);
   await page.getByRole('button', { name: 'Sign in' }).click();
-  await expect(page.getByRole('heading', { name: 'Choose a category' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Test your knowledge of the galaxy' })).toBeVisible();
 }
 
 /** Plays the 3 Biology questions, answering `right` of them right (the multi-answer one first among them). */
@@ -111,6 +111,7 @@ test('a member\'s finished quiz is saved to their history, shown in My scores an
 test("a member's best shows on the category card and the length choice, and visitors see none (#69)", async ({ page, browser }) => {
   const watched = await watchPage(page);
   await signIn(page, 'e2e.best');
+  await page.goto('/?page=play');
   const biology = page.getByRole('listitem').getByRole('button', { name: /Biology/ });
   await expect(biology).toBeVisible();
   await expect(page.getByText(/Your best/)).toHaveCount(0);
@@ -132,7 +133,7 @@ test("a member's best shows on the category card and the length choice, and visi
 
   // Visitors see the cards as before.
   const visitor = await browser.newPage();
-  await visitor.goto('/');
+  await visitor.goto('/?page=play');
   await expect(visitor.getByRole('listitem').getByRole('button', { name: /Biology/ })).toBeVisible();
   await expect(visitor.getByText(/Your best/)).toHaveCount(0);
   await visitor.close();
@@ -169,7 +170,7 @@ test('a failed save offers a retry, and anonymous players are invited to sign in
 
 test('My scores is for members only, and fits every width and 300 px at 2× text (UI-12, A11Y-6)', async ({ page }) => {
   await page.goto('/?page=scores');
-  await expect(page.getByRole('heading', { name: 'Choose a category' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Test your knowledge of the galaxy' })).toBeVisible();
   await signIn(page, 'e2e.scorer');
   await playBiology(page, 2);
   await expect(page.getByRole('status').filter({ hasText: 'Saved to your history.' })).toBeVisible();

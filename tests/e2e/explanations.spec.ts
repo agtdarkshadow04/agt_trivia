@@ -67,7 +67,7 @@ async function signIn(page: Page) {
   await page.getByLabel('Username').fill('e2e.explainer');
   await page.getByLabel('Password').fill(password);
   await page.getByRole('button', { name: 'Sign in' }).click();
-  await expect(page.getByRole('heading', { name: 'Choose a category' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Test your knowledge of the galaxy' })).toBeVisible();
 }
 
 const card = (page: Page, prompt: string) => page.getByRole('article').filter({ has: page.getByRole('heading', { name: prompt, exact: true }) });

@@ -37,7 +37,7 @@ async function signIn(page: Page) {
   await page.getByLabel('Username').fill('e2e.ranked');
   await page.getByLabel('Password').fill(password);
   await page.getByRole('button', { name: 'Sign in' }).click();
-  await expect(page.getByRole('heading', { name: 'Choose a category' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Test your knowledge of the galaxy' })).toBeVisible();
 }
 
 /** Answers the question shown with its first answer, by keyboard. */
@@ -98,7 +98,7 @@ test('leaving a run asks first, and the member can continue it', async ({ page }
   await expect(page.getByText('Question 2 of 3')).toBeVisible();
   await page.locator('a.brand').click();
   await leave.getByRole('button', { name: 'Leave quiz' }).click();
-  await expect(page.getByRole('heading', { name: 'Choose a category' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Test your knowledge of the galaxy' })).toBeVisible();
 
   await page.getByRole('link', { name: 'Ranked' }).click();
   await expect(page.getByText('You have a run in progress.')).toBeVisible();
@@ -207,14 +207,14 @@ test.describe('the Admin', () => {
 
 test('Ranked mode is only for members, and only while it is on', async ({ page }) => {
   await page.goto('/?page=ranked');
-  await expect(page.getByRole('heading', { name: 'Choose a category' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Test your knowledge of the galaxy' })).toBeVisible();
   await expect(page).toHaveURL(/\/$/);
   await settings({ 'ranked.enabled': false });
   try {
     await signIn(page);
     await expect(page.getByRole('link', { name: 'Ranked' })).toHaveCount(0);
     await page.goto('/?page=ranked');
-    await expect(page.getByRole('heading', { name: 'Choose a category' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Test your knowledge of the galaxy' })).toBeVisible();
   } finally {
     await settings({ 'ranked.enabled': true });
   }

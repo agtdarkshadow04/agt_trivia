@@ -12,6 +12,7 @@ import { questionRoutes } from './questionRoutes.js';
 import { reportRoutes } from './reportRoutes.js';
 import { quizRoutes } from './quizRoutes.js';
 import { rankedRoutes } from './rankedRoutes.js';
+import { homeRoutes } from './home.js';
 import { readSettings } from './repository/settings.js';
 import * as S from './schemas.js';
 import { AdminAuthService, clearedCookie, secureCookie, sessionCookie, type AdminSession } from './session.js';
@@ -272,4 +273,4 @@ const coreRoutes: readonly RouteDefinition[] = [
   },
 ];
 
-export const apiRoutes: readonly RouteDefinition[] = [...coreRoutes, ...quizRoutes, ...memberRoutes, ...questionRoutes, ...reportRoutes, ...categoryRoutes, ...resultRoutes, ...rankedRoutes, ...logRoutes, ...importRoutes, ...backupRoutes];
+export const apiRoutes: readonly RouteDefinition[] = [...coreRoutes, ...quizRoutes, ...homeRoutes, ...memberRoutes, ...questionRoutes, ...reportRoutes, ...categoryRoutes, ...resultRoutes, ...rankedRoutes, ...logRoutes, ...importRoutes, ...backupRoutes];

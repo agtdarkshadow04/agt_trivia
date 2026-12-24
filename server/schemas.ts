@@ -637,10 +637,19 @@ export const ManagedCategory = object({
   priority: Type.Integer({ description: '0 to 100; lower first, then by name.' }),
   questionCounts: object({ draft: Type.Integer(), pending: Type.Integer(), approved: Type.Integer(), rejected: Type.Integer() }, 'The category\'s questions by status.'),
   cover: CategoryCoverSchema,
+  featured: Type.Boolean({ description: 'Featured on the home page (#109); at most one category is.' }),
   version: Type.Integer({ minimum: 1 }),
   createdAt: Type.String({ format: 'date-time' }),
   updatedAt: Type.String({ format: 'date-time' }),
 }, 'A category as Moderators manage it.');
+
+export const FeaturedCategoryBody = object({
+  categoryId: Type.Union([Type.String({ maxLength: 64, description: 'A category ID (a UUIDv4).' }), Type.Null()], { description: 'The category to feature, or null for the daily rotation.' }),
+});
+
+export const FeaturedCategoryResult = object({
+  categoryId: Type.Union([Type.String({ format: 'uuid' }), Type.Null()], { description: 'The featured category, or null for the daily rotation.' }),
+});
 
 export const ManagedCategoryList = Type.Array(ManagedCategory, { description: 'Every category in display order: lower priority first, then by name (API-8: a plain array, bounded by moderator effort).' });
 
@@ -873,10 +882,12 @@ const RankedBoardFields = {
   accuracy: Type.Integer({ minimum: 0, maximum: 100, description: 'Correct answers in the rated runs, in percent.' }),
 };
 
+const RankedBoardEntry = object({ rank: Type.Integer({ minimum: 1 }), ...RankedBoardFields });
+
 export const RankedLeaderboard = object({
   ratingRuns: Type.Integer({ description: '`ranked.ratingRuns`.' }),
   provisionalRuns: Type.Integer({ description: 'Members with fewer ended runs are provisional.' }),
-  entries: Type.Array(object({ rank: Type.Integer({ minimum: 1 }), ...RankedBoardFields }), { description: 'By rating, then accuracy, then who reached it first; at most `ranked.boardSize`.' }),
+  entries: Type.Array(RankedBoardEntry, { description: 'By rating, then accuracy, then who reached it first; at most `ranked.boardSize`.' }),
   provisional: Type.Array(object(RankedBoardFields), { description: 'By runs, then rating; at most `ranked.boardSize`.' }),
 }, 'Display names only (API-3).');
 
@@ -897,3 +908,28 @@ export const RankedCategoriesBody = object({
 });
 
 export const RankedCategoriesResult = object({ categories: RankedCategoryList, notices: Type.Array(FieldErrorSchema) }, 'API-2: every category after the change.');
+
+/** #109: what the home page shows. */
+export const HomePage = object({
+  featured: Type.Union([
+    object({
+      category: PublicCategory,
+      chosen: Type.Boolean({ description: 'A Moderator chose it; otherwise it is the day\'s category, a different playable one each UTC day.' }),
+    }),
+    Type.Null(),
+  ], { description: 'The featured category, or null when no category has approved questions.' }),
+  community: object({
+    questionCount: Type.Integer({ minimum: 0, description: 'Approved questions.' }),
+    categoryCount: Type.Integer({ minimum: 0, description: 'Categories with approved questions.' }),
+    writerCount: Type.Integer({ minimum: 0, description: 'The members and credited authors who wrote an approved question.' }),
+  }, 'The community\'s numbers.'),
+  recentQuestions: Type.Array(object({
+    id: Type.String({ format: 'uuid' }),
+    type: Type.String({ description: 'The question type (#100).' }),
+    prompt: Type.String({ description: 'The prompt only: never the answers.' }),
+    authorCredit: Type.Union([Type.String(), Type.Null()]),
+    approvedAt: Type.String({ format: 'date-time' }),
+    category: object({ shortName: Type.String(), name: Type.String() }),
+  }), { maxItems: 5, description: 'The latest approved questions, newest first.' }),
+  rankedBoard: Type.Union([Type.Array(RankedBoardEntry, { maxItems: 3 }), Type.Null()], { description: 'The top of the ranked board while Ranked mode is on, else null.' }),
+}, 'The home page (#109); public, display names only (API-3).');

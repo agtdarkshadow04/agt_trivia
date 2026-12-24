@@ -95,6 +95,12 @@ All notable changes to AGT Galactic Trivia are documented in this file. The form
   questions carry `image` (`{ imageId, alt }` or null); migration `0019_question_images`.
   Uploads are checked as covers are, limited by `rateLimits.imageUploads` and audited by image ID, type, size and
   changed field names, never the alt text. Strings in every language.
+- **Home page** (#109): `/` now opens on a home page with the featured category, the archive's numbers (approved
+  questions, the categories that have some, and the writers credited with one), the top three of the ranked board
+  while Ranked mode is on, and the five questions approved most recently (prompts only). The featured category is a
+  different playable one each UTC day, unless a Moderator features one with **Feature on the home page** on the
+  Categories page (`PUT /api/member/featured-category`, audited; migration `0020_featured_category`). Everything
+  comes from one public read, `GET /api/home`, so the page appears at once. Strings in every language.
 - **Backups include the uploaded images** (#107): `uploads/<uuid>.<ext>` for every image the database uses, copied
   with the database snapshot while writes wait (BAK-2, BAK-9). A restore checks each one (in the archive, an
   accepted image by its contents, and the type, size and checksum the database records; `archive_rejected` with the
@@ -109,6 +115,9 @@ All notable changes to AGT Galactic Trivia are documented in this file. The form
 
 ### Changed
 
+- **The category list moved to `/?page=play`** (#109): `/` is the home page. **Browse every category** and the
+  quiz's **Categories** and **Choose another** go to the list, and an unknown or empty `?category=` link falls back
+  to it; `?category=` links work as before. Moderators' managed categories carry `featured`.
 - A migration rebuilds the `question_reports` table for the new report reason, keeping every report (#102).
 - A migration gives every question a type (multiple choice for every existing question) and rebuilds the
   `question_choices` table with a side and pair key, keeping every choice and its ID (#100).

@@ -53,7 +53,7 @@ async function signIn(page: Page) {
   await page.getByLabel('Username').fill('e2e.illustrator');
   await page.getByLabel('Password').fill(password);
   await page.getByRole('button', { name: 'Sign in' }).click();
-  await expect(page.getByRole('heading', { name: 'Choose a category' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Test your knowledge of the galaxy' })).toBeVisible();
 }
 
 const card = (page: Page) => page.getByRole('article').filter({ has: page.getByRole('heading', { name: 'Nebulae', exact: true }) });
@@ -85,7 +85,7 @@ test('a Moderator sets, checks, changes and removes a cover that players see', a
 
   // Players see it on the category's card, with its alt text.
   const visitor = await browser.newPage();
-  await visitor.goto('/');
+  await visitor.goto('/?page=play');
   // Inside the card's button: its alt text is part of the button's name.
   const cover = visitor.locator('.choice-card-cover[alt="A glowing cloud of gas"]');
   await expect(cover).toBeVisible();

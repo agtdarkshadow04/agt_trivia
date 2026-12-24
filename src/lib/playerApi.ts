@@ -1,4 +1,4 @@
-import type { AnswerCheck, CategoryBody, CategoryStats, MyRanked, RankedLeaderboard, RankedQuestion, RankedRun, ManagedCategory, QuizResultRecord, MemberQuestion, MemberQuestionStatus, MemberSession, PublicCategory, PublicQuiz, PublicSettings, QuestionBody, QuestionCounts, QuestionPage, QuestionReport, QuizLength } from './api.js';
+import type { AnswerCheck, CategoryBody, CategoryStats, HomePage, MyRanked, RankedLeaderboard, RankedQuestion, RankedRun, ManagedCategory, QuizResultRecord, MemberQuestion, MemberQuestionStatus, MemberSession, PublicCategory, PublicQuiz, PublicSettings, QuestionBody, QuestionCounts, QuestionPage, QuestionReport, QuizLength } from './api.js';
 import type { FieldError } from './errors.js';
 import type { PlayerAnswer } from './questionTypes.js';
 import { ApiError, apiRequest } from './client.js';
@@ -8,6 +8,9 @@ import { ApiError, apiRequest } from './client.js';
 export const getPublicSettings = () => apiRequest<PublicSettings>('/api/settings/public');
 
 export const listCategories = () => apiRequest<PublicCategory[]>('/api/categories');
+
+/** #109: what the home page shows. */
+export const getHome = () => apiRequest<HomePage>('/api/home');
 
 /**
  * Checks one practice answer on the server (#98); `withdrawn` when the server
@@ -128,6 +131,11 @@ export const createCategory = (body: CategoryBody) => (
 
 export const replaceCategory = (id: string, version: number, body: CategoryBody) => (
   apiRequest<{ category: ManagedCategory; notices: FieldError[] }>(`/api/member/categories/${encodeURIComponent(id)}`, { method: 'PUT', body: { ...body, version } })
+);
+
+/** #109: features a category on the home page, or none (the daily rotation). */
+export const setFeaturedCategory = (categoryId: string | null) => (
+  apiRequest<{ categoryId: string | null }>('/api/member/featured-category', { method: 'PUT', body: { categoryId } })
 );
 
 export const deleteCategory = (id: string, version: number) => (

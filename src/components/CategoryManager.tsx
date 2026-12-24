@@ -1,13 +1,13 @@
 import { type FormEvent, useCallback, useEffect, useId, useState } from 'react';
 import { imageUrl, type CategoryBody, type ManagedCategory, type MemberQuestionStatus } from '../lib/api';
 import { ApiError } from '../lib/client';
-import { createCategory, deleteCategory, listManagedCategories, moveCategoryQuestions, removeCategoryCover, replaceCategory, setCategoryCover } from '../lib/playerApi';
+import { createCategory, deleteCategory, listManagedCategories, moveCategoryQuestions, removeCategoryCover, replaceCategory, setCategoryCover, setFeaturedCategory } from '../lib/playerApi';
 import { categoryErrors, categoryLimits, errorsOf, imageAltError, imageFileError, imageLimits, IMAGE_TYPES, megabytes, moveTargetError } from '../lib/validation';
 import { formatTranslation } from '../translations';
 import { ConfirmDialog, Dialog } from './Dialog';
 import { formErrors, noFormErrors, SelectField, TextAreaField, TextField } from './Field';
 import { useI18n } from './I18n';
-import { ArrowRightIcon, ImageIcon, PencilIcon, PlusIcon, TrashIcon } from './Icons';
+import { ArrowRightIcon, ImageIcon, PencilIcon, PlusIcon, StarIcon, TrashIcon } from './Icons';
 import { useViewHeading } from './useViewHeading';
 
 /**
@@ -327,6 +327,24 @@ export function CategoryManager({ maxImageBytes, onChanged }: {
     void load();
   }
 
+  /** #109: features the category on the home page, or stops featuring it (the daily rotation comes back). No dialog: it is undone the same way. */
+  async function toggleFeatured(category: ManagedCategory) {
+    setBusy(true);
+    setMessage(''); setNotice(''); setActionError(''); setRefused(null);
+    try {
+      await setFeaturedCategory(category.featured ? null : category.id);
+      done(
+        category.featured ? t.categories.unfeaturedSaved : formatTranslation(t.categories.featuredSaved, { name: category.name }),
+        !category.featured && category.questionCounts.approved === 0 ? t.categories.featuredEmpty : '',
+      );
+    } catch (cause) {
+      setActionError(error(cause));
+      void load();
+    } finally {
+      setBusy(false);
+    }
+  }
+
   async function confirmDelete() {
     if (!deleting) return;
     setBusy(true);
@@ -400,6 +418,7 @@ export function CategoryManager({ maxImageBytes, onChanged }: {
               <article className="question-card" aria-labelledby={`category-${category.id}`}>
                 <div className="question-card-meta">
                   <span>{formatTranslation(t.categories.meta, { code: category.shortName, priority: number(category.priority) })}</span>
+                  {category.featured && <span className="category-featured"><StarIcon />{t.categories.featuredBadge}</span>}
                 </div>
                 <h2 id={`category-${category.id}`} className="question-card-prompt" lang="en">{category.name}</h2>
                 {category.cover && <img className="category-cover-thumb" src={imageUrl(category.cover.imageId)} alt={category.cover.alt} lang="en" loading="lazy" />}
@@ -427,6 +446,14 @@ export function CategoryManager({ maxImageBytes, onChanged }: {
                     onClick={() => { setMessage(''); setNotice(''); setActionError(''); setRefused(null); setCovering(category); }}
                   >
                     <ImageIcon />{t.categories.cover}
+                  </button>
+                  <button
+                    className="button button-secondary button-with-icon"
+                    type="button"
+                    disabled={busy}
+                    onClick={() => void toggleFeatured(category)}
+                  >
+                    <StarIcon />{category.featured ? t.categories.unfeature : t.categories.feature}
                   </button>
                   {questionTotal(category) > 0 && list.items.length > 1 && (
                     <button
