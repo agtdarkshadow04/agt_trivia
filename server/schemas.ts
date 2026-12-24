@@ -649,6 +649,7 @@ export const ManagedCategory = object({
 
 export const FeaturedCategoryBody = object({
   categoryId: Type.Union([Type.String({ maxLength: 64, description: 'A category ID (a UUIDv4).' }), Type.Null()], { description: 'The category to feature, or null for the daily rotation.' }),
+  expectedCategoryId: Type.Union([Type.String({ maxLength: 64 }), Type.Null()], { description: 'The category the Moderator saw featured, or null for none: `409 conflict` when it is no longer the featured one.' }),
 });
 
 export const FeaturedCategoryResult = object({

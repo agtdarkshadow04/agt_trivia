@@ -22,9 +22,11 @@ type HomeState =
  * streak fill in their panel afterwards.
  * The category list is `?page=play`.
  */
-export function Home({ member, onCategories, onChoose, onRankedBoard, onDaily }: {
+export function Home({ member, onRefresh, onCategories, onChoose, onRankedBoard, onDaily }: {
   /** The signed-in member, whose Daily Challenge result and streak the page shows. */
   member: MemberSession | null | undefined;
+  /** Reloads the app's categories and settings with the page, so its buttons find what it shows; never rejects. */
+  onRefresh(): Promise<void>;
   onCategories(): void;
   /** Opens a category by its short name. */
   onChoose(shortName: string): void;
@@ -37,11 +39,12 @@ export function Home({ member, onCategories, onChoose, onRankedBoard, onDaily }:
   const load = useCallback(async () => {
     setState({ status: 'loading' });
     try {
-      setState({ status: 'ready', home: await getHome() });
+      const [home] = await Promise.all([getHome(), onRefresh()]);
+      setState({ status: 'ready', home });
     } catch (cause) {
       setState({ status: 'error', cause });
     }
-  }, []);
+  }, [onRefresh]);
   useEffect(() => { void load(); }, [load]);
 
   return (
