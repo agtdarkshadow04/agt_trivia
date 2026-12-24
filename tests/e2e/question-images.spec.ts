@@ -212,7 +212,7 @@ test('the image and its dialog fit 300 px at 2× text (UI-12, A11Y-6)', async ({
   await expectNoHorizontalScroll(page, 'question with an image at 300px, 2×');
   await signIn(page, 'e2e.picturemod');
   await page.goto('/?page=questions');
-  await page.getByLabel('Show').selectOption({ label: "Every member's questions" });
+  await page.getByLabel('Show', { exact: true }).selectOption({ label: "Every member's questions" });
   await expect(card(page)).toBeVisible();
   await card(page).getByRole('button', { name: 'Image' }).click();
   await expect(page.getByRole('dialog', { name: 'Image of this question' })).toBeVisible();
