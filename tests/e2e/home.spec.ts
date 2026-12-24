@@ -111,6 +111,24 @@ test('a Moderator features a category on the home page, and stops featuring it',
   await expect(page.getByText('Featured on the home page')).toHaveCount(0);
 });
 
+test('a home page shown again in an open tab follows what changed since the tab loaded', async ({ page, playwright }) => {
+  const admin = await playwright.request.newContext({ baseURL: test.info().project.use.baseURL, storageState: adminState });
+  const ranked = (enabled: boolean | null) => admin.put('/api/admin/settings', { headers: { 'x-agt-request': '1' }, data: { values: { 'ranked.enabled': enabled } } });
+  try {
+    await page.goto('/?page=play');
+    await expect(page.getByRole('heading', { name: 'Choose a category' })).toBeVisible();
+    // Ranked mode is turned on after the tab loaded: the home page shows the board, and its button gets there.
+    expect((await ranked(true)).status()).toBe(200);
+    await page.locator('a.brand').click();
+    const board = page.getByRole('region', { name: 'Top of the ranked board' });
+    await board.getByRole('button', { name: 'Ranked board' }).click();
+    await expect(page).toHaveURL(/\?page=board$/);
+  } finally {
+    expect((await ranked(null)).status()).toBe(200);
+    await admin.dispose();
+  }
+});
+
 test('the home page fits every width, and 300 px at 2× text (UI-12, A11Y-6)', async ({ page }) => {
   await page.goto('/');
   await expect(page.getByRole('region', { name: 'Recently approved questions' })).toBeVisible();

@@ -134,8 +134,9 @@ export const replaceCategory = (id: string, version: number, body: CategoryBody)
 );
 
 /** #109: features a category on the home page, or none (the daily rotation). */
-export const setFeaturedCategory = (categoryId: string | null) => (
-  apiRequest<{ categoryId: string | null }>('/api/member/featured-category', { method: 'PUT', body: { categoryId } })
+/** #109: features a category, or none; `expectedCategoryId` is the one shown featured, `409 conflict` when it changed meanwhile. */
+export const setFeaturedCategory = (categoryId: string | null, expectedCategoryId: string | null) => (
+  apiRequest<{ categoryId: string | null }>('/api/member/featured-category', { method: 'PUT', body: { categoryId, expectedCategoryId } })
 );
 
 export const deleteCategory = (id: string, version: number) => (

@@ -19,7 +19,9 @@ type HomeState =
  * section pushes another down; the cover keeps its 16:9 box while it loads.
  * The category list is `?page=play`.
  */
-export function Home({ onCategories, onChoose, onRankedBoard }: {
+export function Home({ onRefresh, onCategories, onChoose, onRankedBoard }: {
+  /** Reloads the app's categories and settings with the page, so its buttons find what it shows; never rejects. */
+  onRefresh(): Promise<void>;
   onCategories(): void;
   /** Opens a category by its short name. */
   onChoose(shortName: string): void;
@@ -31,11 +33,12 @@ export function Home({ onCategories, onChoose, onRankedBoard }: {
   const load = useCallback(async () => {
     setState({ status: 'loading' });
     try {
-      setState({ status: 'ready', home: await getHome() });
+      const [home] = await Promise.all([getHome(), onRefresh()]);
+      setState({ status: 'ready', home });
     } catch (cause) {
       setState({ status: 'error', cause });
     }
-  }, []);
+  }, [onRefresh]);
   useEffect(() => { void load(); }, [load]);
 
   return (

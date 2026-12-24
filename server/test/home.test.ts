@@ -75,7 +75,7 @@ describe('the home page (#109)', () => {
   });
 
   it("features the Moderator's category while it has approved questions, and goes back to the rotation without one", async () => {
-    const set = await app.inject({ method: 'PUT', url: '/api/member/featured-category', headers: moderator, payload: { categoryId: space } });
+    const set = await app.inject({ method: 'PUT', url: '/api/member/featured-category', headers: moderator, payload: { categoryId: space, expectedCategoryId: null } });
     assert.equal(set.statusCode, 200);
     assert.deepEqual(set.json(), { categoryId: space });
     let home = (await app.inject({ url: '/api/home' })).json();
@@ -88,7 +88,7 @@ describe('the home page (#109)', () => {
     assert.deepEqual(managed.filter((category: { featured: boolean }) => category.featured).map((category: { id: string }) => category.id), [space]);
     const version = managed.find((category: { id: string }) => category.id === space).version;
     // An empty category can be chosen, and the home page skips it until it has questions; the version stays.
-    await app.inject({ method: 'PUT', url: '/api/member/featured-category', headers: moderator, payload: { categoryId: empty } });
+    await app.inject({ method: 'PUT', url: '/api/member/featured-category', headers: moderator, payload: { categoryId: empty, expectedCategoryId: space } });
     managed = (await app.inject({ url: '/api/member/categories', headers: { cookie: moderator.cookie } })).json();
     assert.deepEqual(managed.filter((category: { featured: boolean }) => category.featured).map((category: { id: string }) => category.id), [empty]);
     assert.equal(managed.find((category: { id: string }) => category.id === space).version, version);
@@ -96,7 +96,7 @@ describe('the home page (#109)', () => {
     assert.equal(home.featured!.chosen, false);
     assert.notEqual(home.featured!.category.id, empty);
     // null brings the rotation back.
-    const cleared = await app.inject({ method: 'PUT', url: '/api/member/featured-category', headers: moderator, payload: { categoryId: null } });
+    const cleared = await app.inject({ method: 'PUT', url: '/api/member/featured-category', headers: moderator, payload: { categoryId: null, expectedCategoryId: empty } });
     assert.deepEqual(cleared.json(), { categoryId: null });
     managed = (await app.inject({ url: '/api/member/categories', headers: { cookie: moderator.cookie } })).json();
     assert.ok(managed.every((category: { featured: boolean }) => !category.featured));
@@ -105,14 +105,31 @@ describe('the home page (#109)', () => {
     assert.ok(audit.every((entry) => entry.outcome === 'success'));
   });
 
+  it('refuses a change made from a stale page with 409, keeping the other Moderator\'s choice', async () => {
+    const url = '/api/member/featured-category';
+    const featured = async () => (await app.inject({ url: '/api/member/categories', headers: { cookie: moderator.cookie } })).json()
+      .filter((category: { featured: boolean }) => category.featured).map((category: { id: string }) => category.id);
+    assert.equal((await app.inject({ method: 'PUT', url, headers: moderator, payload: { categoryId: space, expectedCategoryId: null } })).statusCode, 200);
+    // Another Moderator features Empty; the first one's page still shows Space featured.
+    assert.equal((await app.inject({ method: 'PUT', url, headers: moderator, payload: { categoryId: empty, expectedCategoryId: space.toUpperCase() } })).statusCode, 200);
+    for (const payload of [{ categoryId: null, expectedCategoryId: space }, { categoryId: space, expectedCategoryId: space }, { categoryId: space, expectedCategoryId: null }]) {
+      const stale = await app.inject({ method: 'PUT', url, headers: moderator, payload });
+      assert.equal(stale.statusCode, 409, JSON.stringify(payload));
+      assert.equal(stale.json().error, 'conflict');
+      assert.deepEqual(await featured(), [empty], 'the other choice stays');
+    }
+    assert.equal((await app.inject({ method: 'PUT', url, headers: moderator, payload: { categoryId: null, expectedCategoryId: empty } })).statusCode, 200);
+    assert.deepEqual(await featured(), []);
+  });
+
   it('lets only Moderators choose, with the CSRF header, and answers 404 for an unknown category', async () => {
     const url = '/api/member/featured-category';
-    const payload = { categoryId: space };
+    const payload = { categoryId: space, expectedCategoryId: null };
     assert.equal((await app.inject({ method: 'PUT', url, headers: csrf, payload })).statusCode, 401);
     assert.equal((await app.inject({ method: 'PUT', url, headers: editor, payload })).statusCode, 403);
     assert.equal((await app.inject({ method: 'PUT', url, headers: { cookie: moderator.cookie }, payload })).statusCode, 403);
     for (const categoryId of ['00000000-0000-4000-8000-000000000000', 'nope']) {
-      const response = await app.inject({ method: 'PUT', url, headers: moderator, payload: { categoryId } });
+      const response = await app.inject({ method: 'PUT', url, headers: moderator, payload: { categoryId, expectedCategoryId: null } });
       assert.equal(response.statusCode, 404);
       assert.equal(response.json().error, 'not_found');
     }

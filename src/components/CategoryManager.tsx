@@ -332,7 +332,7 @@ export function CategoryManager({ maxImageBytes, onChanged }: {
     setBusy(true);
     setMessage(''); setNotice(''); setActionError(''); setRefused(null);
     try {
-      await setFeaturedCategory(category.featured ? null : category.id);
+      await setFeaturedCategory(category.featured ? null : category.id, (list.status === 'ready' ? list.items.find((entry) => entry.featured)?.id : null) ?? null);
       done(
         category.featured ? t.categories.unfeaturedSaved : formatTranslation(t.categories.featuredSaved, { name: category.name }),
         !category.featured && category.questionCounts.approved === 0 ? t.categories.featuredEmpty : '',

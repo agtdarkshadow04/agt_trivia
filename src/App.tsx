@@ -112,6 +112,20 @@ export function App() {
     }
   }, []);
 
+  /**
+   * #109: the home page shows what the server has now (a newly featured or
+   * playable category, Ranked mode turned on), so its buttons need the same
+   * categories and settings; reloaded quietly with it, never throwing.
+   */
+  const refreshShared = useCallback(async () => {
+    try {
+      const [settings, categories] = await Promise.all([getPublicSettings(), listCategories()]);
+      setData((current) => (current.status === 'ready' ? { status: 'ready', settings, categories } : current));
+    } catch {
+      // The old ones stay until the next load.
+    }
+  }, []);
+
   const memberId = member?.id ?? null;
   const memberRole = member?.role ?? null;
   const refreshCounts = useCallback(() => {
@@ -240,7 +254,7 @@ export function App() {
   } else if (data.status === 'loading') content = <LoadState message={t.quiz.loadingCategories} />;
   else if (data.status === 'error') content = <LoadState message="" cause={data.cause} onRetry={() => void load()} />;
   else if (page === null && code === null) {
-    content = <Home onCategories={() => navigate(null)} onChoose={(shortName) => navigate(shortName)} onRankedBoard={() => openPage('board')} />;
+    content = <Home onRefresh={refreshShared} onCategories={() => navigate(null)} onChoose={(shortName) => navigate(shortName)} onRankedBoard={() => openPage('board')} />;
   } else if (!playable) {
     content = <CategoryList categories={data.categories} stats={stats} notice={notice} onChoose={(chosen) => navigate(chosen.shortName)} onRankedBoard={data.settings.ranked ? () => openPage('board') : undefined} />;
   } else if (play === null) {

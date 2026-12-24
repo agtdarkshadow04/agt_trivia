@@ -170,8 +170,17 @@ export class CategoryService {
    * brings back the daily rotation. A category without approved questions
    * can be chosen; the home page skips it until it has some.
    */
-  setFeatured(categoryId: string | null): repo.Category | null {
+  /**
+   * Features a category, or none (#109). `expectedCategoryId` is the one the
+   * Moderator saw featured: when another Moderator changed it since, nothing
+   * changes and the answer is `409 conflict`, so a stale page cannot undo
+   * their choice. Categories keep their `version`.
+   */
+  setFeatured(categoryId: string | null, expectedCategoryId: string | null): repo.Category | null {
     const category = categoryId === null ? null : this.existing(categoryId);
+    if (repo.featuredCategoryId(this.db) !== (expectedCategoryId?.toLowerCase() ?? null)) {
+      throw new HttpError(409, 'conflict', 'Another Moderator changed the featured category. Reload the categories and try again.');
+    }
     repo.setFeaturedCategory(this.db, category?.id ?? null, this.now());
     return category;
   }

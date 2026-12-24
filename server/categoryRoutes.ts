@@ -138,11 +138,11 @@ export const categoryRoutes: readonly RouteDefinition[] = [
     operationId: 'setFeaturedCategory',
     tag: 'categories',
     summary: 'Feature a category on the home page, or none.',
-    description: 'Moderators only (#109). With `null`, the home page features a different playable category each UTC day. An unknown category answers 404.',
+    description: 'Moderators only (#109). With `null`, the home page features a different playable category each UTC day. An unknown category answers 404. `expectedCategoryId` is the category the Moderator saw featured (null for none): when it is no longer the featured one, nothing changes and the answer is `409 conflict`.',
     schema: { body: S.FeaturedCategoryBody, response: { 200: S.FeaturedCategoryResult } },
     handler: (context, request) => {
-      const { categoryId } = request.body as { categoryId: string | null };
-      const category = new CategoryService(context, request.member!).setFeatured(categoryId);
+      const { categoryId, expectedCategoryId } = request.body as { categoryId: string | null; expectedCategoryId: string | null };
+      const category = new CategoryService(context, request.member!).setFeatured(categoryId, expectedCategoryId);
       request.audit = category
         ? { targetType: 'category', targetId: category.id, details: { shortName: category.shortName, featured: true } }
         : { details: { featured: null } };

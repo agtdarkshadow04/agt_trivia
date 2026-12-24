@@ -163,6 +163,12 @@ export function setCategoryCover(db: Database, id: string, version: number, cove
  * featured category stops being featured. A category's version stays: being
  * featured is not part of what its edit form changes.
  */
+/** #109: the ID of the featured category, or null. */
+export function featuredCategoryId(db: Database): string | null {
+  const row = db.connection.prepare('SELECT id FROM categories WHERE featured = 1').get() as { id: string } | undefined;
+  return row?.id ?? null;
+}
+
 export function setFeaturedCategory(db: Database, id: string | null, now = new Date()) {
   assertDataWrite();
   db.transaction(() => {

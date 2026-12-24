@@ -99,7 +99,7 @@ All notable changes to AGT Galactic Trivia are documented in this file. The form
   questions, the categories that have some, and the writers credited with one), the top three of the ranked board
   while Ranked mode is on, and the five questions approved most recently (prompts only). The featured category is a
   different playable one each UTC day, unless a Moderator features one with **Feature on the home page** on the
-  Categories page (`PUT /api/member/featured-category`, audited; migration `0020_featured_category`). Everything
+  Categories page (`PUT /api/member/featured-category`, audited, `409 conflict` when another Moderator changed the featured category since the page was read; migration `0020_featured_category`). Everything
   comes from one public read, `GET /api/home`, so the page appears at once. Strings in every language.
 - **Backups include the uploaded images** (#107): `uploads/<uuid>.<ext>` for every image the database uses, copied
   with the database snapshot while writes wait (BAK-2, BAK-9). A restore checks each one (in the archive, an
