@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
 import { after, before, describe, it } from 'node:test';
 import type { FastifyInstance } from 'fastify';
 import { buildApp } from '../app.js';
@@ -6,7 +7,7 @@ import { withDataWrite } from '../dataWrite.js';
 import { abandonedRuns, closeAbandonedRuns, RankedService, startAbandonedRunCloser } from '../ranked.js';
 import { insertCategory } from '../repository/categories.js';
 import { getMember, setLeaderboardOptIn, toSession, updateMember } from '../repository/members.js';
-import { insertQuestion, type Question } from '../repository/questions.js';
+import { getQuestion, insertQuestion, type Question } from '../repository/questions.js';
 import type { TestContext } from './helpers.js';
 import { adminCookie, createMember, memberCookie, sampleQuestion, seedQuiz, testContext } from './helpers.js';
 
@@ -49,7 +50,6 @@ describe('ranked runs over HTTP (#66)', () => {
   let questions: Question[];
   let player: string;
   const byPrompt = new Map<string, Question>();
-  const rankedImageId = '33333333-3333-4333-8333-333333333333';
 
   before(async () => {
     app = buildApp(context);
@@ -58,10 +58,6 @@ describe('ranked runs over HTTP (#66)', () => {
     for (const question of questions) byPrompt.set(question.prompt, question);
     // #106: explanations are never part of a ranked run.
     context.db.connection.prepare("UPDATE questions SET explanation = 'Explained in practice only', source_url = 'https://example.org/practice'").run();
-    // #108: a question's image is shown in a run as in practice.
-    context.db.connection.prepare(`INSERT INTO images (id, file_name, mime_type, size_bytes, sha256, created_at, updated_at)
-      VALUES (?, ?, 'image/png', 1, ?, '2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z')`).run(rankedImageId, `${rankedImageId}.png`, '0'.repeat(64));
-    context.db.connection.prepare("UPDATE questions SET image_id = ?, image_alt = 'A ringed planet' WHERE id = ?").run(rankedImageId, questions[0].id);
     await createMember(context, 'r.player', 'Player');
     await createMember(context, 'r.other', 'Player');
     player = await memberCookie(context, 'r.player');
@@ -99,7 +95,6 @@ describe('ranked runs over HTTP (#66)', () => {
       const { question } = step.json();
       assert.equal(question.position, position);
       assert.equal(question.multi, false);
-      assert.deepEqual(question.image, question.prompt === questions[0].prompt ? { imageId: rankedImageId, alt: 'A ringed planet' } : null);
       assert.deepEqual(Object.keys(question.choices[0]).sort(), ['id', 'text']);
       assert.equal(Date.parse(question.deadline) - Date.parse(question.servedAt), 20_000);
       assert.ok(question.remainingMs > 19_000 && question.remainingMs <= 20_000);
@@ -516,6 +511,63 @@ describe('abandoned ranked runs (#99)', () => {
     } finally {
       job.stop();
     }
+  });
+});
+
+describe('questions with an image stay out of ranked runs (#108)', () => {
+  const context = testContext(config());
+  let app: FastifyInstance;
+  before(async () => {
+    app = buildApp(context);
+    await app.ready();
+    await createMember(context, 'i.member');
+    await createMember(context, 'i.later');
+  });
+  after(async () => { await app.close(); context.close(); });
+
+  /** Gives a question an image, as its author would (the file itself is not needed here). */
+  const giveImage = (questionId: string) => withDataWrite(context.operations, () => {
+    const imageId = randomUUID();
+    context.db.connection.prepare(`INSERT INTO images (id, file_name, mime_type, size_bytes, sha256, created_at, updated_at)
+      VALUES (?, ?, 'image/png', 1, ?, '2031-01-01T00:00:00.000Z', '2031-01-01T00:00:00.000Z')`).run(imageId, `${imageId}.png`, '0'.repeat(64));
+    context.db.connection.prepare("UPDATE questions SET image_id = ?, image_alt = 'A ship' WHERE id = ?").run(imageId, questionId);
+  });
+
+  it('never draws them, counts only the others for the Admin, and refuses a run when too few are left', async () => {
+    const { category, questions } = await addCategory(context, 'pictured', 4);
+    await giveImage(questions[0].id);
+    const admin = await adminCookie(context);
+    const listed = (await app.inject({ url: '/api/admin/ranked/categories', headers: { cookie: admin } })).json();
+    assert.equal(listed.find((entry: { id: string }) => entry.id === category.id).questionCount, 3);
+    const { write } = clocked(context, 'i.member');
+    for (let attempt = 0; attempt < 5; attempt += 1) {
+      const run = await write((ranked) => ranked.start());
+      const drawn = (context.db.connection.prepare('SELECT question_id AS id FROM ranked_answers WHERE run_id = ?').all(run.id) as { id: string }[]).map((row) => row.id);
+      assert.equal(drawn.length, 3);
+      assert.ok(!drawn.includes(questions[0].id), 'the question with an image is never drawn');
+    }
+    await giveImage(questions[1].id);
+    await assert.rejects(write((ranked) => ranked.start()), (error: { error: string; params: { reason: string } }) => error.error === 'ranked_unavailable' && error.params.reason === 'too_few_questions');
+    await withDataWrite(context.operations, () => context.db.connection.prepare('UPDATE questions SET image_id = NULL, image_alt = \'\' WHERE category_id = ?').run(category.id));
+  });
+
+  it('leaves out a question that gains an image after the draw, before it is shown, without counting it', async () => {
+    const { write } = clocked(context, 'i.later');
+    const run = await write((ranked) => ranked.start());
+    const drawn = context.db.connection.prepare('SELECT question_id AS id FROM ranked_answers WHERE run_id = ? ORDER BY position').all(run.id) as { id: string }[];
+    await giveImage(drawn[1].id);
+    // Three drawn, the second left out: two are shown, and answering the last one ends the run.
+    for (let index = 0; index < 2; index += 1) {
+      const step = await write((ranked) => ranked.next(run.id));
+      assert.ok(step.question);
+      const { id } = context.db.connection.prepare('SELECT id FROM questions WHERE prompt = ?').get(step.question.prompt) as { id: string };
+      assert.notEqual(id, drawn[1].id);
+      await write((ranked) => ranked.answer(run.id, step.question!.position, { choiceIds: rightOf(getQuestion(context.db, id)!) }));
+    }
+    const { status, totals } = await write((ranked) => ranked.get(run.id));
+    assert.equal(status, 'finished');
+    assert.equal(totals!.countedCount, 2);
+    assert.equal(totals!.correctCount, 2);
   });
 });
 

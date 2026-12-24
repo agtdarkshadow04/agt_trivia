@@ -107,7 +107,7 @@ export const CategoryCoverSchema = Type.Union([
 
 export const QuestionImageSchema = Type.Union([
   object({
-    imageId: Type.String({ format: 'uuid', description: 'Served by `GET /api/images/{id}` once the question is approved, and to those who may read the question by `GET /api/member/images/{id}` (SEC-9).' }),
+    imageId: Type.String({ format: 'uuid', description: 'Served by `GET /api/images/{id}` once the question is approved, and to those who may read the question by `GET /api/member/images/{id}` (SEC-9). Questions with an image are not drawn in ranked runs.' }),
     alt: Type.String({ description: 'The alt text: 1 to 300 characters.' }),
   }, 'The question\'s image (#108).'),
   Type.Null(),
@@ -825,7 +825,6 @@ export const RankedQuestion = object({
   matches: Type.Array(ItemRef, { description: 'A Matching question\'s right-hand items, shuffled; empty otherwise.' }),
   unit: Type.String({ description: 'A Numeric question\'s unit; empty otherwise.' }),
   multi: Type.Boolean({ description: 'More than one answer is correct.' }),
-  image: QuestionImageSchema,
   servedAt: Type.String({ format: 'date-time' }),
   limitMs: Type.Integer({ minimum: 1, description: 'This question\'s time limit in milliseconds (#105): `ranked.secondsPerQuestion` times its type\'s factor (1× for choice and True/False, 1.5× for Numeric, 2× for typed, Ordering and Matching answers).' }),
   deadline: Type.String({ format: 'date-time', description: 'The time limit, from the server\'s clock; answers up to 2 seconds later still count.' }),
@@ -885,7 +884,7 @@ const RankedCategory = object({
   id: Type.String({ format: 'uuid' }),
   shortName: Type.String(),
   name: Type.String(),
-  questionCount: Type.Integer({ minimum: 0, description: 'Approved questions.' }),
+  questionCount: Type.Integer({ minimum: 0, description: 'Approved questions without an image: what ranked runs draw from (#108).' }),
   ranked: Type.Boolean({ description: 'Ranked runs draw from it.' }),
 });
 

@@ -145,15 +145,28 @@ test('an Editor adds an image only they and Moderators see until a Moderator app
   expect(await watched.violations()).toEqual([]);
 });
 
-test('a visitor sees the image under the question and in the answer review', async ({ page }) => {
+test('a visitor sees the image under the question and in the answer review, and answers only once it has loaded', async ({ page }) => {
   const watched = await watchPage(page);
+  // The image arrives only when the test lets it: until then the question takes no answer.
+  let release = () => {};
+  const arrived = new Promise<void>((resolve) => { release = resolve; });
+  await page.route('**/api/images/**', async (route) => { await arrived; await route.continue(); });
   await page.goto('/?category=pictured');
   await page.getByRole('button', { name: /Full quiz/ }).click();
   await expect(page.getByRole('heading', { name: prompt })).toBeVisible();
+  await expect(page.getByRole('status').filter({ hasText: 'Loading the image…' })).toBeVisible();
+  await expect(page.getByRole('radio').first()).toBeDisabled();
+  await expect(page.getByRole('button', { name: 'Lock answer' })).toBeDisabled();
+  await page.keyboard.press('a');
+  await expect(page.getByRole('radio', { checked: true })).toHaveCount(0);
+  release();
   const image = page.locator('.quiz-panel .question-image img');
   await expectLoaded(image);
+  await expect(page.getByText('Loading the image…')).toHaveCount(0);
+  await expect(page.getByRole('radio').first()).toBeEnabled();
   await expect(image).toHaveAttribute('alt', alt);
-  await expect(image).toHaveAttribute('loading', 'lazy');
+  // Played now, so not lazy; the review's images are.
+  await expect(image).toHaveAttribute('loading', 'eager');
   expect(await image.getAttribute('src')).toMatch(/^\/api\/images\//);
   await expectAccessible(page, 'question with an image');
   for (const width of [300, 1180]) {
@@ -165,7 +178,9 @@ test('a visitor sees the image under the question and in the answer review', asy
   await expect(page.locator('.feedback')).toBeVisible();
   await page.getByRole('button', { name: 'View results' }).click();
   await page.getByText('Review your answers').click();
-  await expectLoaded(page.locator('.review-item').getByRole('img', { name: alt }));
+  const reviewed = page.locator('.review-item').getByRole('img', { name: alt });
+  await expectLoaded(reviewed);
+  await expect(reviewed).toHaveAttribute('loading', 'lazy');
   expect(watched.consoleErrors).toEqual([]);
 });
 
@@ -190,6 +205,8 @@ test('each question gets its own image element, so the previous picture never sh
   await page.goto('/?category=pictured');
   await page.getByRole('button', { name: /Full quiz/ }).click();
   await expect(page.getByText('Question 1 of 2')).toBeVisible();
+  await expectLoaded(page.locator('.quiz-panel .question-image img'));
+  await expect(page.getByRole('radio').first()).toBeEnabled();
   const first = await page.locator('.quiz-panel .question-image img').elementHandle();
   const firstSrc = await first!.getAttribute('src');
   await page.keyboard.press('a');

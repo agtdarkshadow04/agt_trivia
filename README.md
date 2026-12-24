@@ -393,12 +393,13 @@ remaining question's time has run out is closed by the server and counts, with t
 The **Ranked board** (`/?page=board`, linked from the category list, Ranked and its totals) is public while Ranked
 mode is on. **My scores** shows a member's rating, rank, number of runs, accuracy and their latest runs (totals only).
 The Admin sets Ranked mode in the dashboard's **Settings** tab, which also lists every category under **Ranked
-categories**: untick one to leave it out of ranked runs. New categories are included.
+categories**: untick one to leave it out of ranked runs. New categories are included. Each category's count there
+leaves out questions with an image, which ranked runs never draw.
 
 The server runs every ranked run:
 
-- A run is `ranked.questionsPerRun` questions (10 by default), drawn from every category the Admin includes (all of
-  them, until the Admin leaves some out) and spread across them, so one large category cannot fill a run. A member
+- A run is `ranked.questionsPerRun` questions (10 by default), drawn from the approved questions without an image
+  in every category the Admin includes (all of them, until the Admin leaves some out) and spread across them, so one large category cannot fill a run. A member
   is not shown a ranked question again within `ranked.cooldownDays` (14 by default); when too few unseen questions
   remain, Ranked mode says to come back later.
 - Questions come one at a time, timed by the server. Each has `ranked.secondsPerQuestion` (20 by default) times its
@@ -452,8 +453,10 @@ its card sets one, under the same rules as a category's cover image (PNG, JPEG, 
 `uploads.maxImageBytes`, checked by its contents, never SVG), with required **alt text** that describes the image
 without giving the answer away. Whoever may change the question may change its image: a new file replaces it, the alt
 text can change alone, and **Remove image** deletes it; deleting the question deletes its image too. Players see the
-image under the question, sized for phones, in practice, in ranked runs and in the answer review. Until the question
-is approved, only its author and Moderators can load the image.
+image under the question, sized for phones, in practice and in the answer review; a question takes no answer until
+its image has loaded (or 15 seconds have passed). **Questions with an image are not used in ranked runs**, where the
+download would count against the clock; the image dialog says so. Until the question is approved, only its author
+and Moderators can load the image.
 
 A question has one of these types:
 

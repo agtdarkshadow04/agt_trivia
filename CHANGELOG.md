@@ -85,11 +85,14 @@ All notable changes to AGT Galactic Trivia are documented in this file. The form
 - **Images in questions** (#108): any question can have an image, set from **Image** on its card in the question
   workshop by whoever may change the question, with required alt text that describes it without giving the answer
   away; a new file replaces it, the alt text can change alone, and removing it or deleting the question deletes the
-  image. Players see it under the question, sized for phones and loaded lazily, in practice, ranked runs and the
-  answer review; the form's preview and the review queue show it too. Until the question is approved, only its author
+  image. Players see it under the question, sized for phones, in practice and the answer review (lazily there), and
+  a question takes no answer until its image has loaded; the form's preview and the review queue show it too.
+  Questions with an image are not drawn in ranked runs, where the download would count against the clock, and one
+  that gets an image during a run is left out of it unless already shown; the Admin's ranked category counts leave
+  them out. Until the question is approved, only its author
   and Moderators can load it, through the new `GET /api/member/images/{id}`; `GET /api/images/{id}` serves it once
-  the question is approved (SEC-9). `PUT` and `DELETE /api/member/questions/{id}/image`; quiz questions, ranked
-  questions and member questions carry `image` (`{ imageId, alt }` or null); migration `0019_question_images`.
+  the question is approved (SEC-9). `PUT` and `DELETE /api/member/questions/{id}/image`; quiz questions and member
+  questions carry `image` (`{ imageId, alt }` or null); migration `0019_question_images`.
   Uploads are checked as covers are, limited by `rateLimits.imageUploads` and audited by image ID, type, size and
   changed field names, never the alt text. Strings in every language.
 - **Backups include the uploaded images** (#107): `uploads/<uuid>.<ext>` for every image the database uses, copied

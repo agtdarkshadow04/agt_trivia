@@ -831,6 +831,7 @@ function QuestionImageDialog({ question, maxImageBytes, onSaved, onClose }: {
       )}
     >
       <p className="question-card-prompt" lang="en">{question.type === 'fill_blank' ? <BlankedPrompt prompt={question.prompt} /> : question.prompt}</p>
+      <p className="field-help">{t.authoring.imageRanked}</p>
       {errors.form && <p className="error-note" role="alert">{errors.form}</p>}
       <form id={id} className="stack-form" noValidate onSubmit={(event) => void submit(event)}>
         <TextField

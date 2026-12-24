@@ -328,8 +328,6 @@ export interface RankedQuestion {
   /** A Numeric question's unit (#101); empty otherwise. */
   unit: string;
   multi: boolean;
-  /** #108: the question's image, or null. */
-  image: QuestionImage | null;
   servedAt: string;
   /** This question's time limit in milliseconds (#105): the run's base seconds times its type's factor. */
   limitMs: number;

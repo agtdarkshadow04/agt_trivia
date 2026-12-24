@@ -156,6 +156,17 @@ export function QuestionView({ category, session, reportable = false, onChoose, 
   const [checkError, setCheckError] = useState<string | null>(null);
   // Each question starts without a pending check or its error.
   useEffect(() => { setChecking(false); setCheckError(null); }, [session.index]);
+  // #108: a question with an image takes no answer until the image has loaded (or failed to, or 15 seconds passed),
+  // so nobody answers without the picture the question asks about.
+  const [imageShown, setImageShown] = useState<string | null>(null);
+  const waiting = question.image !== null && imageShown !== question.image.imageId && !session.locked;
+  useEffect(() => {
+    if (!question.image) return undefined;
+    const imageId = question.image.imageId;
+    const timer = window.setTimeout(() => setImageShown(imageId), 15_000);
+    return () => window.clearTimeout(timer);
+  }, [question.image]);
+  const frozen = session.locked || checking || waiting;
   const busy = useRef(false);
   // Locking disables the answers, which would drop the keyboard focus: it moves on to Next question (A11Y-5).
   const submitButton = useRef<HTMLButtonElement>(null);
@@ -187,8 +198,8 @@ export function QuestionView({ category, session, reportable = false, onChoose, 
   // #68: A–F or 1–6 picks an answer (toggles it for a multi-answer question) and focuses it, so screen readers
   // announce it; Enter still locks the answer through the form.
   const inputs = useRef<(HTMLInputElement | null)[]>([]);
-  const latest = useRef({ session, onChoose, checking });
-  useEffect(() => { latest.current = { session, onChoose, checking }; });
+  const latest = useRef({ session, onChoose, checking: checking || waiting });
+  useEffect(() => { latest.current = { session, onChoose, checking: checking || waiting }; });
   useEffect(() => {
     if (session.locked) return undefined;
     function onKeyDown(event: KeyboardEvent) {
@@ -231,16 +242,16 @@ export function QuestionView({ category, session, reportable = false, onChoose, 
         type={question.type}
         prompt={question.prompt}
         headingRef={heading}
-        blank={{ value: session.typed, disabled: session.locked || checking, formId: `${id}-form`, describedBy: `${id}-hint`, onChange: onType }}
+        blank={{ value: session.typed, disabled: frozen, formId: `${id}-form`, describedBy: `${id}-hint`, onChange: onType }}
       />
-      <QuestionImageView image={question.image} />
+      <QuestionImageView image={question.image} eager onShown={setImageShown} />
       <form id={`${id}-form`} onSubmit={submit} noValidate>
-        <TypedAnswer type={question.type} value={session.typed} unit={question.unit} disabled={session.locked || checking} onChange={onType} />
+        <TypedAnswer type={question.type} value={session.typed} unit={question.unit} disabled={frozen} onChange={onType} />
         {ordering && (
           <OrderAnswer
             items={question.choices}
             order={session.order}
-            disabled={session.locked || checking}
+            disabled={frozen}
             placement={(itemId) => itemPlacement(session, itemId)}
             describedBy={`${id}-hint`}
             onMove={onMove}
@@ -251,7 +262,7 @@ export function QuestionView({ category, session, reportable = false, onChoose, 
             items={question.choices}
             matches={question.matches}
             pairs={session.pairs}
-            disabled={session.locked || checking}
+            disabled={frozen}
             placement={(itemId) => pairPlacement(session, itemId)}
             describedBy={`${id}-hint`}
             onMatch={onMatch}
@@ -273,7 +284,7 @@ export function QuestionView({ category, session, reportable = false, onChoose, 
                       name={`answer-${question.id}`}
                       value={choice.id}
                       checked={session.selected.includes(choice.id)}
-                      disabled={session.locked || checking}
+                      disabled={frozen}
                       onChange={(event) => onChoose(choice.id, event.target.checked)}
                     />
                     <span className="answer-marker" aria-hidden="true">{String.fromCharCode(65 + index)}</span>
@@ -286,6 +297,7 @@ export function QuestionView({ category, session, reportable = false, onChoose, 
           </ol>
         </fieldset>}
         <div role="status" aria-live="polite">
+          {waiting && <p className="quiz-checking">{t.quiz.imageLoading}</p>}
           {checking && <p className="quiz-checking">{t.quiz.checking}</p>}
           {checkError && <p className="error-note">{formatTranslation(t.quiz.checkFailed, { reason: checkError })}</p>}
           {answer && (
@@ -310,7 +322,7 @@ export function QuestionView({ category, session, reportable = false, onChoose, 
           <span className="quiz-credit">
             {question.authorCredit ? formatTranslation(t.quiz.submittedBy, { author: question.authorCredit }) : t.quiz.allianceArchive}
           </span>
-          <button ref={submitButton} className="button button-primary button-with-icon quiz-submit" type="submit" disabled={!session.locked && (!ready || checking)} aria-busy={checking || undefined}>
+          <button ref={submitButton} className="button button-primary button-with-icon quiz-submit" type="submit" disabled={!session.locked && (!ready || checking || waiting)} aria-busy={checking || waiting || undefined}>
             {session.locked ? (last ? t.quiz.viewResults : t.quiz.nextQuestion) : t.quiz.lockAnswer}
             {session.locked && <ArrowRightIcon />}
           </button>
