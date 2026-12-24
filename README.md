@@ -376,8 +376,8 @@ Visitors play it like a quiz, with each answer checked on the server, and nothin
 A signed-in member gets **one attempt a day**: their first answer starts it, every answer is final, and leaving
 keeps their place, so **Continue today's challenge** goes on with the next question. A finished day counts towards
 their **streak**, the days in a row they finished it (the current one, alive until a day is missed, and their best),
-on the challenge, the home page and My scores. A question unapproved or deleted before the member reaches it is left
-out. An attempt keeps its questions even if the Admin changes the categories that day; a challenge left open past
+on the challenge, the home page and My scores. A question unapproved or deleted that day before the member reaches it
+is left out, even if it comes back; a day once over never changes. An attempt keeps its questions even if the Admin changes the categories that day; a challenge left open past
 midnight UTC ends, and **Play today's challenge** starts the new one.
 
 The results show the score, a grid of 🟩 (right), 🟥 (wrong) and ⬛ (left out) squares in the order played, each

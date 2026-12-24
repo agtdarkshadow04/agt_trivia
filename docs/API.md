@@ -108,8 +108,10 @@ Visitors check each answer with `POST /api/daily/check` (`{ day, questionId, ans
 member answers with `POST /api/member/daily/answers` instead: the first answer of the day starts their **one
 attempt**, which keeps that day's questions, and the first answer to each question is final (`409 daily_answered`).
 Both refuse a `day` that is not today (`409 daily_day_over`, with the current `day`), so a challenge left open past
-midnight UTC ends. A question unapproved or deleted before the member answers it is left out. A finished attempt
-counts towards the member's **streak**: the days in a row they finished it, up to today, or up to yesterday while
+midnight UTC ends. A question unapproved or deleted on the day, before the member answers it, is left out of their
+attempt in that same write, and stays left out if it is approved again; an attempt is finished once no question
+waits, and that is stored, so changes to a question on a later day never change a past day or a streak. A finished
+attempt counts towards the member's **streak**: the days in a row they finished it, up to today, or up to yesterday while
 today's is still open. Neither response records nor returns the answer given beyond its check.
 
 ## Question reports (#46)

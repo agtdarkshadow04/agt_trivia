@@ -123,19 +123,19 @@ export function checkDaily(context: AppContext, body: { day: string; questionId:
 
 /**
  * An attempt as its member sees it: each question's outcome once answered,
- * never the answers given. A question no longer playable is left out, so the
- * attempt is finished once no playable question waits for an answer.
+ * never the answers given. A question unapproved or deleted while the attempt
+ * waited for it was left out in that write (`leaveOutQuestion()`), so what is
+ * stored is final.
  */
-function attemptView(db: Database, attempt: repo.DailyAttempt) {
-  const waiting = (answer: repo.DailyAnswer) => answer.status === 'pending' && answer.questionId !== null && playable(getQuestion(db, answer.questionId));
+function attemptView(attempt: repo.DailyAttempt) {
   return {
     questionCount: attempt.questionCount,
     correctCount: attempt.correctCount,
     countedCount: attempt.countedCount,
-    finished: !attempt.answers.some(waiting),
+    finished: attempt.finishedAt !== null,
     answers: attempt.answers.map((answer) => ({
       position: answer.position,
-      status: answer.status === 'pending' && !waiting(answer) ? 'left_out' as const : answer.status,
+      status: answer.status,
       correct: answer.status === 'answered' && answer.correct,
     })),
   };
@@ -174,14 +174,14 @@ export class DailyService {
       const question = id ? getQuestion(this.db, id) : null;
       return playable(question) ? [dailyQuestion(this.context, question, position, this.random)] : [];
     });
-    return { day, nextDayAt: nextDayStart(now).toISOString(), questions, attempt: attempt ? attemptView(this.db, attempt) : null, streak: this.streak(day) };
+    return { day, nextDayAt: nextDayStart(now).toISOString(), questions, attempt: attempt ? attemptView(attempt) : null, streak: this.streak(day) };
   }
 
   /**
    * Records the member's answer to one of today's questions and returns its
    * check. The first answer creates the attempt with the day's questions;
-   * each question takes one answer (`409 daily_answered` after that). The
-   * attempt's questions unapproved or deleted since are left out of it.
+   * each question takes one answer (`409 daily_answered` after that), and
+   * one left out takes none.
    */
   answer(body: { day: string; questionId: string; answer: PlayerAnswer }) {
     const values = requireOpen(this.context);
@@ -192,8 +192,7 @@ export class DailyService {
     const questionId = body.questionId.toLowerCase();
     const position = isUuidV4(questionId) ? ids.indexOf(questionId) : -1;
     if (position < 0) throw new HttpError(404, 'not_found', "The question is not part of today's challenge.");
-    if (existing) this.leaveOutWithdrawn(existing, now);
-    const status = existing ? repo.getAttempt(this.db, this.member.id, body.day)!.answers[position].status : 'pending';
+    const status = existing ? existing.answers[position].status : 'pending';
     if (status === 'answered') throw new HttpError(409, 'daily_answered', 'This question has been answered already.');
     const question = getQuestion(this.db, questionId);
     if (status === 'left_out' || !playable(question)) throw new HttpError(404, 'not_found', "The question is not part of today's challenge any more.");
@@ -204,16 +203,7 @@ export class DailyService {
       throw new HttpError(409, 'daily_answered', 'This question has been answered already.');
     }
     const updated = repo.getAttempt(this.db, this.member.id, body.day)!;
-    return { attemptId: updated.id, position, check, attempt: attemptView(this.db, updated), streak: this.streak(body.day) };
-  }
-
-  /** Closes the attempt's pending questions that were unapproved or deleted since as left out. */
-  private leaveOutWithdrawn(attempt: repo.DailyAttempt, now: Date) {
-    for (const answer of attempt.answers) {
-      if (answer.status === 'pending' && !(answer.questionId && playable(getQuestion(this.db, answer.questionId)))) {
-        repo.closeAnswer(this.db, attempt.id, answer.position, { status: 'left_out' }, now);
-      }
-    }
+    return { attemptId: updated.id, position, check, attempt: attemptView(updated), streak: this.streak(body.day) };
   }
 }
 

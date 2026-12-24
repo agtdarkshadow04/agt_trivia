@@ -178,8 +178,8 @@ describe('a member\'s Daily Challenge (#110)', () => {
     const unapproved = getQuestion(context.db, ids[1])!;
     const removed = getQuestion(context.db, ids[2])!;
     await withDataWrite(context.operations, () => {
-      changeQuestionStatus(context.db, unapproved.id, unapproved.version, 'approved', { status: 'draft', approvedBy: null, approvedAt: null, reviewNote: '' }, member.id);
-      deleteQuestion(context.db, removed.id, removed.version);
+      changeQuestionStatus(context.db, unapproved.id, unapproved.version, 'approved', { status: 'draft', approvedBy: null, approvedAt: null, reviewNote: '' }, member.id, clock);
+      deleteQuestion(context.db, removed.id, removed.version, clock);
     });
     assert.deepEqual(service().view().questions.map((question) => question.id), [ids[0], ids[3], ids[4]]);
     assert.deepEqual(service().view().attempt!.answers.map((entry) => entry.status), ['answered', 'left_out', 'left_out', 'pending', 'pending']);
@@ -197,11 +197,63 @@ describe('a member\'s Daily Challenge (#110)', () => {
     const next = service().view().questions.map((question) => question.id);
     for (const id of next.slice(0, -1)) await answer(member, id, true);
     const final = getQuestion(context.db, next[next.length - 1])!;
-    await withDataWrite(context.operations, () => changeQuestionStatus(context.db, final.id, final.version, 'approved', { status: 'draft', approvedBy: null, approvedAt: null, reviewNote: '' }, member.id));
+    await withDataWrite(context.operations, () => changeQuestionStatus(context.db, final.id, final.version, 'approved', { status: 'draft', approvedBy: null, approvedAt: null, reviewNote: '' }, member.id, clock));
     const view = service().view();
     assert.equal(view.attempt!.finished, true);
     assert.equal(view.attempt!.answers[next.length - 1].status, 'left_out');
     assert.deepEqual(view.streak, { current: 3, best: 3 });
+
+    // Fixed and approved again later that day, it stays left out: the day is settled.
+    clock = at('2031-06-03T15:00:00.000Z');
+    const draft = getQuestion(context.db, final.id)!;
+    await withDataWrite(context.operations, () => changeQuestionStatus(context.db, draft.id, draft.version, 'draft',
+      { status: 'approved', approvedBy: member.id, approvedAt: clock.toISOString(), reviewNote: '' }, member.id, clock));
+    const settled = service().view();
+    assert.equal(settled.attempt!.finished, true);
+    assert.equal(settled.attempt!.answers[next.length - 1].status, 'left_out');
+    await expectError(() => answer(member, final.id, true), 404, 'not_found');
+    assert.deepEqual(settled.streak, { current: 3, best: 3 });
+  });
+
+  it('settles a day when it ends: later changes to its questions never change it or the streak', async () => {
+    const created = await createMember(context, 'd.settled');
+    const player: MemberSession = { id: created.id, username: created.username, displayName: created.displayName, role: created.role, authSource: 'local' };
+    const unapprove = (id: string) => withDataWrite(context.operations, () => {
+      const question = getQuestion(context.db, id)!;
+      changeQuestionStatus(context.db, id, question.version, 'approved', { status: 'draft', approvedBy: null, approvedAt: null, reviewNote: '' }, player.id, clock);
+    });
+    const approve = (id: string) => withDataWrite(context.operations, () => {
+      const question = getQuestion(context.db, id)!;
+      changeQuestionStatus(context.db, id, question.version, 'draft', { status: 'approved', approvedBy: player.id, approvedAt: clock.toISOString(), reviewNote: '' }, player.id, clock);
+    });
+
+    // August 1: four of five answered, the fifth unpublished before it was answered: a finished day.
+    clock = at('2031-08-01T10:00:00.000Z');
+    const first = service(player).view().questions.map((question) => question.id);
+    for (const id of first.slice(0, -1)) await answer(player, id, true);
+    await unapprove(first[4]);
+    assert.equal(service(player).view().attempt!.finished, true);
+    // August 2: played in full. The next day the fifth question of August 1 is approved again.
+    clock = at('2031-08-02T10:00:00.000Z');
+    for (const question of service(player).view().questions) await answer(player, question.id, true);
+    clock = at('2031-08-03T08:00:00.000Z');
+    await approve(first[4]);
+    assert.deepEqual(service(player).view().streak, { current: 2, best: 2 }, 're-approving a question keeps the past day finished');
+
+    // August 3: abandoned with one question unanswered. The next day that question is unpublished, then deleted.
+    const third = service(player).view().questions.map((question) => question.id);
+    for (const id of third.slice(0, -1)) await answer(player, id, true);
+    assert.equal(service(player).view().attempt!.finished, false);
+    clock = at('2031-08-04T08:00:00.000Z');
+    await unapprove(third[4]);
+    await withDataWrite(context.operations, () => {
+      const question = getQuestion(context.db, third[4])!;
+      deleteQuestion(context.db, question.id, question.version, clock);
+    });
+    assert.deepEqual(service(player).view().streak, { current: 0, best: 2 }, 'the abandoned day stays unfinished');
+    clock = at('2031-08-03T12:00:00.000Z');
+    assert.equal(service(player).view().attempt!.finished, false);
+    assert.equal(service(player).view().attempt!.answers[4].status, 'pending');
   });
 
   it('refuses an answer for another day, so a challenge left open past midnight UTC ends', async () => {

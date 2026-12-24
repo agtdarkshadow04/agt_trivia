@@ -135,25 +135,50 @@ export function closeAnswer(db: Database, attemptId: string, position: number, o
       WHERE attempt_id = ? AND position = ? AND status = 'pending'`)
       .run(outcome.status, outcome.status === 'answered' && outcome.correct ? 1 : 0, outcome.status === 'answered' ? at : null, at, attemptId, position).changes === 1;
     if (!closed) return false;
-    sqlite.prepare(`UPDATE daily_attempts SET
-        correct_count = (SELECT count(*) FROM daily_answers WHERE attempt_id = daily_attempts.id AND status = 'answered' AND correct = 1),
-        counted_count = (SELECT count(*) FROM daily_answers WHERE attempt_id = daily_attempts.id AND status = 'answered'),
-        finished_at = CASE WHEN EXISTS (SELECT 1 FROM daily_answers WHERE attempt_id = daily_attempts.id AND status = 'pending') THEN NULL ELSE ? END,
-        updated_at = ?
-      WHERE id = ?`).run(at, at, attemptId);
+    settleAttempt(db, attemptId, at);
     return true;
+  });
+}
+
+/** Recomputes an attempt's totals; it is finished, from `at` on, once no answer is pending. */
+function settleAttempt(db: Database, attemptId: string, at: string) {
+  db.connection.prepare(`UPDATE daily_attempts SET
+      correct_count = (SELECT count(*) FROM daily_answers WHERE attempt_id = daily_attempts.id AND status = 'answered' AND correct = 1),
+      counted_count = (SELECT count(*) FROM daily_answers WHERE attempt_id = daily_attempts.id AND status = 'answered'),
+      finished_at = CASE WHEN EXISTS (SELECT 1 FROM daily_answers WHERE attempt_id = daily_attempts.id AND status = 'pending') THEN NULL
+        ELSE coalesce(finished_at, ?) END,
+      updated_at = ?
+    WHERE id = ?`).run(at, at, attemptId);
+}
+
+/**
+ * A question leaves `approved` or is deleted: in the same write, today's
+ * attempts that still wait for it leave it out, and those it was the last
+ * one of are finished now. Attempts of past days stay as they ended, so a
+ * later change to a question never changes a past day or a streak.
+ */
+export function leaveOutQuestion(db: Database, questionId: string, day: string, now: Date) {
+  assertDataWrite();
+  const at = now.toISOString();
+  db.transaction((sqlite) => {
+    const attempts = sqlite.prepare(`SELECT DISTINCT daily_answers.attempt_id AS id FROM daily_answers
+      JOIN daily_attempts ON daily_attempts.id = daily_answers.attempt_id
+      WHERE daily_answers.question_id = ? AND daily_answers.status = 'pending' AND daily_attempts.day = ?`).all(questionId, day) as { id: string }[];
+    const leaveOut = sqlite.prepare(`UPDATE daily_answers SET status = 'left_out', updated_at = ?
+      WHERE attempt_id = ? AND question_id = ? AND status = 'pending'`);
+    for (const { id } of attempts) {
+      leaveOut.run(at, id, questionId);
+      settleAttempt(db, id, at);
+    }
   });
 }
 
 /**
  * The days a member finished an attempt, oldest first: what their streak is
- * counted from. An attempt is finished once none of its questions that are
- * still approved waits for an answer, so a question withdrawn after the
- * member's last answer cannot hold the day back.
+ * counted from. Whether a day was finished is stored when it happens
+ * (`finished_at`), so it never changes afterwards.
  */
 export function finishedDays(db: Database, memberId: string): string[] {
-  return (db.connection.prepare(`SELECT day FROM daily_attempts WHERE member_id = ? AND NOT EXISTS (
-      SELECT 1 FROM daily_answers JOIN questions ON questions.id = daily_answers.question_id
-      WHERE daily_answers.attempt_id = daily_attempts.id AND daily_answers.status = 'pending' AND questions.status = 'approved')
-    ORDER BY day`).all(memberId) as { day: string }[]).map((row) => row.day);
+  return (db.connection.prepare('SELECT day FROM daily_attempts WHERE member_id = ? AND finished_at IS NOT NULL ORDER BY day')
+    .all(memberId) as { day: string }[]).map((row) => row.day);
 }
