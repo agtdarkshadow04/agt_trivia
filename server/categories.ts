@@ -1,10 +1,12 @@
 import type { ManagedCategory, MemberSession } from '../src/lib/api.js';
 import { isUuidV4, roleAtLeast } from '../src/lib/api.js';
 import { fieldError } from '../src/lib/errors.js';
-import { categoryErrors, moveTargetError, normalizeCategory, sameText, type CategoryInput } from '../src/lib/validation.js';
+import { categoryErrors, imageAltError, moveTargetError, normalizeCategory, sameText, type CategoryInput, type ImageType } from '../src/lib/validation.js';
 import type { AppContext } from './context.js';
 import { HttpError } from './http.js';
+import { removeImageFile, uploadsDir, writeImageFile, type StoredImage } from './images.js';
 import * as repo from './repository/categories.js';
+import { deleteImage, getImage, insertImage } from './repository/images.js';
 
 /**
  * Category management (#20): Moderators list, create, replace and delete
@@ -47,8 +49,8 @@ export class CategoryService {
   }
 
   private managed(category: repo.Category, counts = repo.categoryStatusCounts(this.db)): ManagedCategory {
-    const { id, shortName, name, description, priority, version, createdAt, updatedAt } = category;
-    return { id, shortName, name, description, priority, version, createdAt, updatedAt, questionCounts: counts.get(id) ?? { ...noCounts } };
+    const { id, shortName, name, description, priority, cover, version, createdAt, updatedAt } = category;
+    return { id, shortName, name, description, priority, cover, version, createdAt, updatedAt, questionCounts: counts.get(id) ?? { ...noCounts } };
   }
 
   private existing(id: string): repo.Category {
@@ -117,7 +119,64 @@ export class CategoryService {
     if (current.version !== version) conflict();
     const count = repo.categoryQuestionCount(this.db, current.id);
     if (count > 0) throw new HttpError(409, 'category_not_empty', 'The category still has questions. Move or delete them first.', { params: { count } });
-    if (!repo.deleteCategory(this.db, current.id, version)) conflict();
+    const oldImage = current.cover ? getImage(this.db, current.cover.imageId) : null;
+    const deleted = this.db.transaction(() => {
+      if (!repo.deleteCategory(this.db, current.id, version)) return false;
+      if (oldImage) deleteImage(this.db, oldImage.id);
+      return true;
+    });
+    if (!deleted) conflict();
+    // The file of a removed upload goes after the commit (BAK-8).
+    if (oldImage) removeImageFile(uploadsDir(this.context), oldImage.fileName);
     return current;
+  }
+
+  /**
+   * Sets a category's cover image and alt text (#107), at its `version`. A new
+   * image replaces the old one, which is deleted; without a new image, only
+   * the alt text of the current cover changes (`image` `required` when there
+   * is none). The new file is written first, then the database changes, then
+   * the old file goes (BAK-8).
+   */
+  setCover(id: string, version: number, image: { data: Buffer; mimeType: ImageType } | null, alt: string): CategoryChange & { image: StoredImage | null } {
+    const current = this.existing(id);
+    if (current.version !== version) conflict();
+    const problems = [imageAltError(alt), image || current.cover ? null : fieldError('image', 'required', 'Choose an image.')].filter((problem) => problem !== null);
+    if (problems.length) throw new HttpError(400, 'validation_failed', 'The cover image is not valid.', { fields: problems });
+    const trimmedAlt = alt.trim();
+    const dir = uploadsDir(this.context);
+    const stored = image ? writeImageFile(dir, image.data, image.mimeType) : null;
+    const oldImage = stored && current.cover ? getImage(this.db, current.cover.imageId) : null;
+    try {
+      const saved = this.db.transaction(() => {
+        if (stored) insertImage(this.db, stored, this.now());
+        if (!repo.setCategoryCover(this.db, current.id, version, { imageId: stored?.id ?? current.cover!.imageId, alt: trimmedAlt }, this.now())) return false;
+        if (oldImage) deleteImage(this.db, oldImage.id);
+        return true;
+      });
+      if (!saved) conflict();
+    } catch (error) {
+      if (stored) removeImageFile(dir, stored.fileName);
+      throw error;
+    }
+    if (oldImage) removeImageFile(dir, oldImage.fileName);
+    const changed = [...(stored ? ['image'] : []), ...(current.cover?.alt !== trimmedAlt ? ['alt'] : [])];
+    return { category: this.managed(repo.getCategory(this.db, current.id)!), changed, image: stored };
+  }
+
+  /** Removes a category's cover image (#107), at its `version`; the image and its file are deleted. */
+  removeCover(id: string, version: number): ManagedCategory {
+    const current = this.existing(id);
+    if (current.version !== version) conflict();
+    if (!current.cover) return this.managed(current);
+    const oldImage = getImage(this.db, current.cover.imageId);
+    const removed = this.db.transaction(() => {
+      if (!repo.setCategoryCover(this.db, current.id, version, null, this.now())) return false;
+      if (oldImage) deleteImage(this.db, oldImage.id);
+      return true;
+    });
+    if (!removed) conflict();
+    if (oldImage) removeImageFile(uploadsDir(this.context), oldImage.fileName);
+    return this.managed(repo.getCategory(this.db, current.id)!);
   }
 }

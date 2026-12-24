@@ -12,7 +12,7 @@ import { ATTEMPT_KEY_NAME } from '../attempts.js';
 import { getSecret } from '../repository/secrets.js';
 import { readSettings } from '../repository/settings.js';
 import { isSafePath, openSafeZip } from '../zip.js';
-import { adminCookie, testContext, type TestContextOptions } from './helpers.js';
+import { adminCookie, coverCategory, seedQuiz, testContext, testGif, testPng, type TestContextOptions } from './helpers.js';
 
 /** Backups and restores (§12), their checks (BAK-3, SEC-10), the operation lock (BAK-8) and failures (BAK-10, BAK-11): TEST-4. */
 
@@ -526,6 +526,94 @@ describe('failed restores (BAK-10, BAK-11)', () => {
       assert.equal(storedTitle(s), 'Backed up');
       assert.equal((await s.app.inject({ url: '/api/admin/session', headers: { cookie } })).statusCode, 401);
       assert.deepEqual((await s.app.inject('/api/health')).json(), { status: 'ok' });
+    } finally {
+      await s.close();
+    }
+  });
+});
+
+describe('uploads in backups and restores (#107, BAK-2..BAK-4, BAK-10)', () => {
+  const images = ({ context }: Server) => {
+    const dir = join(context.dataDir, 'uploads');
+    return existsSync(dir) ? readdirSync(dir).sort() : [];
+  };
+
+  it('backs up the referenced images and restores them with the data', async () => {
+    const s = server();
+    try {
+      const cookie = await adminCookie(s.context);
+      const { category } = await seedQuiz(s.context);
+      const pngId = await coverCategory(s.context, category.id);
+      const backup = await download(s, cookie);
+      const entries = await readZip(backup);
+      assert.deepEqual(entries.get(`uploads/${pngId}.png`), testPng);
+      const manifest = JSON.parse(entries.get('manifest.json')!.toString('utf8')) as { files: { path: string; sha256: string }[] };
+      assert.equal(manifest.files.find((file) => file.path === `uploads/${pngId}.png`)?.sha256, sha256(testPng));
+
+      // After the backup the cover changes; the restore brings the PNG back and the GIF goes.
+      const gifId = await coverCategory(s.context, category.id, testGif);
+      assert.deepEqual(images(s), [`${gifId}.gif`]);
+      const preview = await upload(s, cookie, 'preview', backup);
+      assert.equal(preview.json().counts.images, 1);
+      const restored = await upload(s, cookie, 'restore', backup);
+      assert.equal(restored.statusCode, 200, restored.body);
+      assert.deepEqual(images(s), [`${pngId}.png`]);
+      assert.deepEqual((await s.app.inject(`/api/images/${pngId}`)).rawPayload, testPng);
+      assert.equal((await s.app.inject(`/api/images/${gifId}`)).statusCode, 404);
+      assert.deepEqual(readdirSync(s.context.dataDir).filter((file) => file.includes('.restore-')), []);
+      // The pre-restore backup has the GIF.
+      const preRestore = readFileSync(join(s.context.dataDir, 'backups', restored.json().preRestoreBackup));
+      assert.deepEqual((await readZip(preRestore)).get(`uploads/${gifId}.gif`), testGif);
+    } finally {
+      await s.close();
+    }
+  });
+
+  it('refuses missing, non-image and mismatched uploads and unexpected paths; drops images nothing references', async () => {
+    const s = server();
+    try {
+      const cookie = await adminCookie(s.context);
+      const { category } = await seedQuiz(s.context);
+      const pngId = await coverCategory(s.context, category.id);
+      const backup = await download(s, cookie);
+      const dir = s.context.dataDir;
+      const path = `uploads/${pngId}.png`;
+      const svg = Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"/>');
+      const cases: [string, Buffer][] = [
+        ['invalid_upload', await rebuild(backup, dir, { files: (f) => f.delete(path) })],
+        ['invalid_upload', await rebuild(backup, dir, { files: (f) => f.set(path, svg) })],
+        ['invalid_upload', await rebuild(backup, dir, { files: (f) => f.set(path, Buffer.concat([testPng, Buffer.from([0])])) })],
+        ['invalid_upload', await rebuild(backup, dir, { files: (f) => { f.delete(path); f.set(`uploads/${pngId}.gif`, testGif); }, database: (db) => db.prepare("UPDATE images SET file_name = id || '.gif'").run() })],
+        ['unlisted_file', await rebuild(backup, dir, { files: (f) => f.set('uploads/cover.svg', svg) })],
+        ['unlisted_file', await rebuild(backup, dir, { files: (f) => f.set('uploads/nested/a.png', testPng) })],
+      ];
+      for (const [reason, archive] of cases) {
+        const response = await upload(s, cookie, 'preview', archive);
+        assert.equal(response.statusCode, 422, `${reason}: ${response.body}`);
+        assert.equal(response.json().params.reason, reason, response.body);
+      }
+      const extra = `${randomUUID()}.png`;
+      const withExtra = await rebuild(backup, dir, { files: (f) => f.set(`uploads/${extra}`, testPng) });
+      assert.equal((await upload(s, cookie, 'restore', withExtra)).statusCode, 200);
+      assert.deepEqual(images(s), [`${pngId}.png`]);
+    } finally {
+      await s.close();
+    }
+  });
+
+  it('rolls back to the live uploads when a restore fails after the swap', async () => {
+    const s = server('', { hooks: { afterSwap: () => { throw new Error('injected'); } } });
+    try {
+      const cookie = await adminCookie(s.context);
+      const { category } = await seedQuiz(s.context);
+      await coverCategory(s.context, category.id);
+      const backup = await download(s, cookie);
+      const gifId = await coverCategory(s.context, category.id, testGif);
+      const response = await upload(s, cookie, 'restore', backup);
+      assert.equal(response.statusCode, 500);
+      assert.deepEqual(images(s), [`${gifId}.gif`]);
+      assert.deepEqual((await s.app.inject(`/api/images/${gifId}`)).rawPayload, testGif);
+      assert.deepEqual(readdirSync(s.context.dataDir).filter((file) => file.includes('.restore-')), []);
     } finally {
       await s.close();
     }

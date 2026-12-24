@@ -37,7 +37,7 @@ export type HttpMethod = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
 /** One OpenAPI tag per route: `public`, `auth`, `admin`, or a resource name (API-11). */
 export type RouteTag = 'public' | 'auth' | 'admin' | 'members' | 'questions' | 'reports' | 'categories' | 'results' | 'ranked';
 /** Rate-limit buckets (SEC-7), each counted separately per route and client address; `rateLimits.*` in config.yaml. */
-export type RateLimitName = 'login' | 'setup' | 'adminUploads' | 'quizChecks';
+export type RateLimitName = 'login' | 'setup' | 'adminUploads' | 'quizChecks' | 'imageUploads';
 
 export interface RouteSchemas {
   params?: TSchema;
@@ -102,6 +102,7 @@ export function publicSettings(context: AppContext): PublicSettings {
     // Deprecated since 3.0.0 (VER-10): the same value as `iam.signIn`, removed in 4.0.0.
     agtSignIn: iamStatus(context, values).available,
     ranked: values['ranked.enabled'],
+    maxImageBytes: values['uploads.maxImageBytes'],
   };
 }
 

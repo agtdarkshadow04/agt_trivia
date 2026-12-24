@@ -1,6 +1,11 @@
 import type { CategoryBody } from '../src/lib/api.js';
 import { fieldError } from '../src/lib/errors.js';
+import { roleAtLeast } from '../src/lib/api.js';
 import { CategoryService } from './categories.js';
+import { setting } from './context.js';
+import { HttpError } from './http.js';
+import { integerField, readImageUpload, type ImageUpload } from './images.js';
+import { readSettings } from './repository/settings.js';
 import type { RouteDefinition } from './routes.js';
 import * as S from './schemas.js';
 
@@ -91,6 +96,55 @@ export const categoryRoutes: readonly RouteDefinition[] = [
       request.audit = { targetType: 'category', targetId: category.id, details: { shortName: category.shortName } };
       reply.code(204);
       return null;
+    },
+  },
+  {
+    method: 'PUT',
+    url: '/api/member/categories/:id/cover',
+    auth: 'member',
+    writesData: true,
+    multipart: S.CoverUploadDocument,
+    rateLimit: 'imageUploads',
+    operationId: 'setCategoryCover',
+    tag: 'categories',
+    summary: "Set or replace a category's cover image, or change its alt text.",
+    description: 'Moderators only. The image is checked by its contents (SEC-9: PNG, JPEG, WebP or GIF, never SVG; `415 image_rejected`, `413 file_too_large`); a replaced image is deleted.',
+    schema: { params: S.CategoryIdParams, response: { 200: S.CategoryResult } },
+    // The upload is read and checked before the data write, so a slow client never holds the write lock (BAK-8).
+    prepare: (context, request) => {
+      if (!roleAtLeast(request.member!.role, 'Moderator')) throw new HttpError(403, 'forbidden', 'Only Moderators manage categories.');
+      const maxBytes = setting(context.config, readSettings(context.db), 'uploads.maxImageBytes').value;
+      return readImageUpload(request, maxBytes, ['version', 'alt']);
+    },
+    handler: (context, request) => {
+      const upload = request.prepared as ImageUpload;
+      const version = integerField(upload.fields, 'version');
+      const { category, changed, image } = new CategoryService(context, request.member!)
+        .setCover((request.params as { id: string }).id, version, upload.image, upload.fields.alt ?? '');
+      // LOG-14: the image's ID, type and size, never its alt text.
+      request.audit = {
+        targetType: 'category',
+        targetId: category.id,
+        details: { shortName: category.shortName, changed, ...(image ? { image: image.id, mimeType: image.mimeType, sizeBytes: image.sizeBytes } : {}) },
+      };
+      return { category, notices: [] };
+    },
+  },
+  {
+    method: 'DELETE',
+    url: '/api/member/categories/:id/cover',
+    auth: 'member',
+    writesData: true,
+    operationId: 'removeCategoryCover',
+    tag: 'categories',
+    summary: "Remove a category's cover image.",
+    description: 'Moderators only. The image and its file are deleted.',
+    schema: { params: S.CategoryIdParams, querystring: S.CategoryDeleteQuery, response: { 200: S.CategoryResult } },
+    handler: (context, request) => {
+      const version = Number((request.query as { version: string }).version);
+      const category = new CategoryService(context, request.member!).removeCover((request.params as { id: string }).id, version);
+      request.audit = { targetType: 'category', targetId: category.id, details: { shortName: category.shortName } };
+      return { category, notices: [] };
     },
   },
 ];

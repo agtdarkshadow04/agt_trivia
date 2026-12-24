@@ -43,8 +43,9 @@ function isSymlink(entry: Entry) {
   return ((entry.externalFileAttributes >>> 16) & fileTypeMask) === symlinkType;
 }
 
-/** Opens and checks an uploaded archive; `allowed` lists every path it may contain. */
-export async function openSafeZip(file: string, limits: ZipLimits, allowed: ReadonlySet<string>): Promise<SafeZip> {
+/** Opens and checks an uploaded archive; `allowed` lists, or decides, every path it may contain. */
+export async function openSafeZip(file: string, limits: ZipLimits, allowed: ReadonlySet<string> | ((path: string) => boolean)): Promise<SafeZip> {
+  const isAllowed = typeof allowed === 'function' ? allowed : (path: string) => allowed.has(path);
   const zip = await new Promise<ZipFile>((resolve, reject) => {
     yauzl.open(file, { lazyEntries: true, autoClose: false, validateEntrySizes: true, strictFileNames: true }, (error, opened) => {
       if (error || !opened) reject(new ArchiveRejectedError('not_zip', `The file is not a ZIP archive: ${error?.message ?? 'unknown error'}`));
@@ -63,7 +64,7 @@ export async function openSafeZip(file: string, limits: ZipLimits, allowed: Read
           const path = entry.fileName;
           if (!isSafePath(path) || path.endsWith('/')) throw new ArchiveRejectedError('unsafe_zip', `The archive contains an unsafe path or a directory (${JSON.stringify(path)}).`);
           if (isSymlink(entry)) throw new ArchiveRejectedError('unsafe_zip', `The archive contains a symbolic link (${path}).`);
-          if (!allowed.has(path)) throw new ArchiveRejectedError('unlisted_file', `The archive contains ${path}, which a backup never contains.`);
+          if (!isAllowed(path)) throw new ArchiveRejectedError('unlisted_file', `The archive contains ${path}, which a backup never contains.`);
           if (entries.some((existing) => existing.path === path)) throw new ArchiveRejectedError('unsafe_zip', `The archive contains ${path} twice.`);
           total += entry.uncompressedSize;
           if (total > limits.maxUncompressedBytes) {

@@ -8,7 +8,7 @@
 export const archiveRejectionReasons = [
   'too_large', 'not_zip', 'unsafe_zip', 'missing_manifest', 'invalid_manifest', 'not_a_backup', 'newer_format',
   'unlisted_file', 'missing_file', 'checksum_mismatch', 'invalid_database', 'disallowed_entry', 'newer_schema',
-  'schema_mismatch', 'missing_tables', 'invalid_admin',
+  'schema_mismatch', 'missing_tables', 'invalid_admin', 'invalid_upload',
 ] as const;
 
 export type ArchiveRejectionReason = typeof archiveRejectionReasons[number];

@@ -160,3 +160,7 @@ export function LightbulbIcon(props: IconProps) {
 export function ExternalLinkIcon(props: IconProps) {
   return <Icon name="external-link" {...props}><path d="M15 3h6v6" /><path d="M10 14 21 3" /><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6" /></Icon>;
 }
+
+export function ImageIcon(props: IconProps) {
+  return <Icon name="image" {...props}><rect width="18" height="18" x="3" y="3" rx="2" ry="2" /><circle cx="9" cy="9" r="2" /><path d="m21 15-3.1-3.1a2 2 0 0 0-2.8 0L6 21" /></Icon>;
+}

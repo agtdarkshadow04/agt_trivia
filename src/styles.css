@@ -107,6 +107,7 @@ img { max-width: 100%; }
 .choice-card-name { color: #fff; font-size: 1rem; font-weight: 900; letter-spacing: 0.08em; text-transform: uppercase; }
 .choice-card-text { color: var(--text); font-size: 0.85rem; line-height: 1.5; }
 .choice-card-arrow { width: 1.25rem; height: 1.25rem; color: var(--agt-orange); }
+.choice-card-cover { grid-column: 1 / -1; width: 100%; aspect-ratio: 16 / 9; border-radius: calc(var(--radius) / 2); background: var(--surface-soft); object-fit: cover; }
 
 /* A question: the bar with the way back and the score, the progress, the answers and the feedback. */
 .quiz-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.75rem; }
@@ -383,3 +384,9 @@ img { max-width: 100%; }
 .ranked-summary { display: grid; gap: 0.5rem; }
 .ranked-summary-recent { margin: 0.5rem 0 0; font-size: 0.9rem; }
 .ranked-history { display: grid; gap: 0.35rem; margin: 0; padding-left: 1.25rem; color: var(--text); font-size: 0.85rem; }
+
+/* #107: a category's cover image on the Categories page, and its dialog's preview. */
+.category-cover-thumb { width: min(100%, 16rem); aspect-ratio: 16 / 9; border: 1px solid var(--line); border-radius: calc(var(--radius) / 2); object-fit: cover; }
+.cover-preview { display: grid; gap: 0.4rem; margin: 0; }
+.cover-preview img { width: 100%; aspect-ratio: 16 / 9; border: 1px solid var(--line); border-radius: calc(var(--radius) / 2); background: var(--surface-soft); object-fit: cover; }
+.cover-preview figcaption { color: var(--muted); font-size: 0.8rem; }

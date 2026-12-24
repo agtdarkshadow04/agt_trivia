@@ -22,6 +22,7 @@ export const FIELD_CODES = [
   'too_short',
   'out_of_range',
   'too_many',
+  'too_large',
   'invalid_format',
   'invalid_url',
   'not_allowed',

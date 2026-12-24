@@ -92,7 +92,7 @@ export interface RestoreReport {
   createdAt: string;
   appVersion: string;
   schemaVersion: { backup: number; current: number };
-  counts: { categories: number; questions: number; members: number; admin: number; settings: number };
+  counts: { categories: number; questions: number; members: number; images: number; admin: number; settings: number };
   adminUsername: string | null;
   ignoredSettings: string[];
   warningCodes: RestoreWarningCode[];

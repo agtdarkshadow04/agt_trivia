@@ -1,13 +1,13 @@
 import { type FormEvent, useCallback, useEffect, useId, useState } from 'react';
-import type { CategoryBody, ManagedCategory, MemberQuestionStatus } from '../lib/api';
+import { imageUrl, type CategoryBody, type ManagedCategory, type MemberQuestionStatus } from '../lib/api';
 import { ApiError } from '../lib/client';
-import { createCategory, deleteCategory, listManagedCategories, moveCategoryQuestions, replaceCategory } from '../lib/playerApi';
-import { categoryErrors, categoryLimits, errorsOf, moveTargetError } from '../lib/validation';
+import { createCategory, deleteCategory, listManagedCategories, moveCategoryQuestions, removeCategoryCover, replaceCategory, setCategoryCover } from '../lib/playerApi';
+import { categoryErrors, categoryLimits, errorsOf, imageAltError, imageFileError, imageLimits, IMAGE_TYPES, megabytes, moveTargetError } from '../lib/validation';
 import { formatTranslation } from '../translations';
 import { ConfirmDialog, Dialog } from './Dialog';
 import { formErrors, noFormErrors, SelectField, TextAreaField, TextField } from './Field';
 import { useI18n } from './I18n';
-import { ArrowRightIcon, PencilIcon, PlusIcon, TrashIcon } from './Icons';
+import { ArrowRightIcon, ImageIcon, PencilIcon, PlusIcon, TrashIcon } from './Icons';
 import { useViewHeading } from './useViewHeading';
 
 /**
@@ -115,6 +115,120 @@ function CategoryDialog({ category, onSaved, onClose }: {
   );
 }
 
+/**
+ * A category's cover image (#107): choose a PNG, JPEG, WebP or GIF and
+ * describe it in the required alt text. The dialog shows the current cover,
+ * served by the app; a chosen file is not previewed, since the CSP allows
+ * images only from the app itself (SEC-1). With a cover already set, the alt
+ * text can change on its own, and the cover can be removed.
+ */
+function CoverDialog({ category, maxImageBytes, onSaved, onClose }: {
+  category: ManagedCategory;
+  maxImageBytes: number;
+  onSaved(message: string): void;
+  onClose(): void;
+}) {
+  const { t, number } = useI18n();
+  const id = useId();
+  const [file, setFile] = useState<File | null>(null);
+  const [alt, setAlt] = useState(category.cover?.alt ?? '');
+  const [errors, setErrors] = useState(noFormErrors);
+  const [busy, setBusy] = useState(false);
+  const [confirmRemove, setConfirmRemove] = useState(false);
+
+  async function submit(event: FormEvent) {
+    event.preventDefault();
+    // FE-6: the server's own checks first; it checks the file's contents again.
+    const problems = errorsOf(
+      file ? imageFileError(file, maxImageBytes) : category.cover ? null : imageFileError({ size: 0, type: '' }, maxImageBytes),
+      imageAltError(alt),
+    );
+    setErrors(formErrors(problems, t));
+    if (problems.length) return;
+    setBusy(true);
+    try {
+      await setCategoryCover(category.id, category.version, file, alt);
+      onSaved(t.categories.coverSaved);
+    } catch (cause) {
+      setErrors(formErrors(cause, t));
+      setBusy(false);
+    }
+  }
+
+  async function remove() {
+    setBusy(true);
+    try {
+      await removeCategoryCover(category.id, category.version);
+      onSaved(t.categories.coverRemoved);
+    } catch (cause) {
+      setConfirmRemove(false);
+      setErrors(formErrors(cause, t));
+      setBusy(false);
+    }
+  }
+
+  if (confirmRemove) {
+    return (
+      <ConfirmDialog
+        title={formatTranslation(t.categories.removeCoverTitle, { name: category.name })}
+        description={t.categories.removeCoverText}
+        confirmLabel={t.categories.removeCover}
+        danger
+        busy={busy}
+        onConfirm={() => void remove()}
+        onCancel={() => setConfirmRemove(false)}
+      />
+    );
+  }
+
+  return (
+    <Dialog
+      title={formatTranslation(t.categories.coverTitle, { name: category.name })}
+      eyebrow={t.categories.eyebrow}
+      onClose={() => { if (!busy) onClose(); }}
+      footer={(
+        <>
+          <button className="button button-primary" type="submit" form={id} disabled={busy}>{busy ? t.authoring.saving : t.categories.saveCover}</button>
+          {category.cover && (
+            <button className="button button-danger" type="button" disabled={busy} onClick={() => setConfirmRemove(true)}>{t.categories.removeCover}</button>
+          )}
+          <button className="button button-secondary" type="button" disabled={busy} onClick={onClose}>{t.common.cancel}</button>
+        </>
+      )}
+    >
+      {errors.form && <p className="error-note" role="alert">{errors.form}</p>}
+      <form id={id} className="stack-form" noValidate onSubmit={(event) => void submit(event)}>
+        <TextField
+          label={t.fields.image}
+          type="file"
+          accept={IMAGE_TYPES.join(',')}
+          required={!category.cover}
+          help={formatTranslation(category.cover ? t.categories.coverReplaceHelp : t.categories.coverHelp, { size: number(megabytes(maxImageBytes)) })}
+          error={errors.fields.image}
+          onChange={(event) => setFile(event.target.files?.[0] ?? null)}
+        />
+        <TextAreaField
+          label={t.fields.alt}
+          value={alt}
+          rows={2}
+          lang="en"
+          maxLength={imageLimits.alt.max * 2}
+          required
+          help={t.categories.altHelp}
+          error={errors.fields.alt}
+          onChange={(event) => setAlt(event.target.value)}
+        />
+        {category.cover ? (
+          <figure className="cover-preview">
+            <img src={imageUrl(category.cover.imageId)} alt={category.cover.alt} lang="en" />
+            <figcaption>{t.categories.coverCurrent}</figcaption>
+          </figure>
+        ) : <p className="empty-note">{t.categories.noCover}</p>}
+      </form>
+    </Dialog>
+  );
+}
+
 const questionTotal = (category: ManagedCategory) => statuses.reduce((sum, status) => sum + category.questionCounts[status], 0);
 
 /** Moves every question of `category` to another category (#47). */
@@ -174,7 +288,9 @@ function MoveDialog({ category, categories, onMoved, onClose }: {
   );
 }
 
-export function CategoryManager({ onChanged }: {
+export function CategoryManager({ maxImageBytes, onChanged }: {
+  /** `uploads.maxImageBytes` (#107). */
+  maxImageBytes: number;
   /** After every change, so the game's category list follows. */
   onChanged(): void;
 }) {
@@ -184,6 +300,7 @@ export function CategoryManager({ onChanged }: {
   const [editing, setEditing] = useState<ManagedCategory | 'new' | null>(null);
   const [deleting, setDeleting] = useState<ManagedCategory | null>(null);
   const [moving, setMoving] = useState<ManagedCategory | null>(null);
+  const [covering, setCovering] = useState<ManagedCategory | null>(null);
   /** A category whose delete was refused because it has questions: the error offers to move them (#47). */
   const [refused, setRefused] = useState<ManagedCategory | null>(null);
   const [busy, setBusy] = useState(false);
@@ -284,6 +401,7 @@ export function CategoryManager({ onChanged }: {
                   <span>{formatTranslation(t.categories.meta, { code: category.shortName, priority: number(category.priority) })}</span>
                 </div>
                 <h2 id={`category-${category.id}`} className="question-card-prompt" lang="en">{category.name}</h2>
+                {category.cover && <img className="category-cover-thumb" src={imageUrl(category.cover.imageId)} alt={category.cover.alt} lang="en" loading="lazy" />}
                 <p className="category-description" lang="en">{category.description}</p>
                 <dl className="category-counts" aria-label={t.categories.countsLabel}>
                   {statuses.map((status) => (
@@ -299,6 +417,15 @@ export function CategoryManager({ onChanged }: {
                     onClick={() => { setMessage(''); setNotice(''); setActionError(''); setRefused(null); setEditing(category); }}
                   >
                     <PencilIcon />{t.authoring.actions.edit}
+                  </button>
+                  <button
+                    className="button button-secondary button-with-icon"
+                    type="button"
+                    aria-haspopup="dialog"
+                    aria-expanded={covering?.id === category.id}
+                    onClick={() => { setMessage(''); setNotice(''); setActionError(''); setRefused(null); setCovering(category); }}
+                  >
+                    <ImageIcon />{t.categories.cover}
                   </button>
                   {questionTotal(category) > 0 && list.items.length > 1 && (
                     <button
@@ -331,6 +458,14 @@ export function CategoryManager({ onChanged }: {
           category={editing === 'new' ? null : editing}
           onClose={() => setEditing(null)}
           onSaved={(_category, text) => { setEditing(null); done(text); }}
+        />
+      )}
+      {covering && (
+        <CoverDialog
+          category={covering}
+          maxImageBytes={maxImageBytes}
+          onClose={() => setCovering(null)}
+          onSaved={(text) => { setCovering(null); done(text); }}
         />
       )}
       {moving && list.status === 'ready' && (

@@ -18,6 +18,7 @@ import questionTypesMigration from './migrations/0014_question_types.sql';
 import reportAnswersMigration from './migrations/0015_report_answers.sql';
 import rankedAnswerLimitsMigration from './migrations/0016_ranked_answer_limits.sql';
 import questionExplanationsMigration from './migrations/0017_question_explanations.sql';
+import imagesMigration from './migrations/0018_images.sql';
 
 /**
  * The SQLite database (DATA-1, DATA-5): one file in `storage.dataDir`, opened
@@ -56,13 +57,14 @@ export const MIGRATIONS: readonly Migration[] = [
   { version: 15, name: '0015_report_answers', sql: reportAnswersMigration },
   { version: 16, name: '0016_ranked_answer_limits', sql: rankedAnswerLimitsMigration },
   { version: 17, name: '0017_question_explanations', sql: questionExplanationsMigration },
+  { version: 18, name: '0018_images', sql: imagesMigration },
 ];
 
 /** The schema version this build creates and supports. */
 export const SCHEMA_VERSION = MIGRATIONS[MIGRATIONS.length - 1].version;
 
 /** Every table of the main database; a restored database must have them all (DATA-5, BAK-3). */
-export const EXPECTED_TABLES: readonly string[] = ['settings', 'admin', 'sessions', 'categories', 'questions', 'question_choices', 'members', 'member_sessions', 'quiz_results', 'quiz_result_answers', 'app_secrets', 'question_reports', 'ranked_runs', 'ranked_answers'];
+export const EXPECTED_TABLES: readonly string[] = ['settings', 'admin', 'sessions', 'categories', 'questions', 'question_choices', 'members', 'member_sessions', 'quiz_results', 'quiz_result_answers', 'app_secrets', 'question_reports', 'ranked_runs', 'ranked_answers', 'images'];
 
 export class SchemaTooNewError extends Error {
   constructor(readonly found: number, readonly supported: number) {

@@ -35,6 +35,9 @@
 #   # Pre-restore backups and the temporary files of backups and restores,
 #   # relative to dataDir.
 #   backupsDir: backups
+#   # Uploaded images (category covers), relative to dataDir. Part of every
+#   # backup.
+#   uploadsDir: uploads
 
 # session:
 #   # How long an Admin or member sign-in lasts, in hours (1-168).
@@ -53,6 +56,8 @@
 #   adminUploads: { max: 120, windowMinutes: 15 }
 #   # Practice answers checked by the server: one request per question played.
 #   quizChecks: { max: 600, windowMinutes: 15 }
+#   # Image uploads by Moderators (category covers).
+#   imageUploads: { max: 120, windowMinutes: 15 }
 
 # --- Keys that can also be set in the dashboard ----------------------------
 
@@ -101,6 +106,10 @@
 #   # refused), READ, WRITE, SUBADMIN1, SUBADMIN2 and ADMIN; an ADMIN tier never
 #   # makes anyone the dashboard's Admin.
 #   roleMap: { WRITE: Editor, SUBADMIN1: Moderator, SUBADMIN2: Moderator, ADMIN: Moderator }
+
+# uploads:
+#   # Largest image upload in bytes (1024-10485760, 10 MB at most).
+#   maxImageBytes: 10485760
 
 # backup:
 #   # Largest backup upload in bytes (1024-2147483648).

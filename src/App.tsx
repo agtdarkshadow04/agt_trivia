@@ -16,6 +16,7 @@ import { QuestionWorkshop } from './components/QuestionWorkshop';
 import { RankedBoard } from './components/RankedBoard';
 import { RankedPage } from './components/RankedPlay';
 import { CategoryManager } from './components/CategoryManager';
+import { imageLimits } from './lib/validation';
 import { SaveResult, ScoresPage } from './components/ScoreHistory';
 
 type Data =
@@ -228,7 +229,7 @@ export function App() {
   } else if (page === 'scores' && member) {
     content = <ScoresPage onCleared={refreshStats} />;
   } else if (page === 'categories' && member) {
-    content = <CategoryManager onChanged={() => void reloadCategories()} />;
+    content = <CategoryManager maxImageBytes={data.status === 'ready' ? data.settings.maxImageBytes : imageLimits.maxImageBytes.max} onChanged={() => void reloadCategories()} />;
   } else if (page === 'login') {
     content = member === null
       ? <SignIn agtSignIn={data.status === 'ready' && data.settings.iam.signIn} onSignedIn={(signedIn) => { setMember(signedIn); go(''); setStatus(formatTranslation(t.login.signedIn, { name: signedIn.displayName })); }} />

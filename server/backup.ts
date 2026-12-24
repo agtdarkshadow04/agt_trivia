@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from 'node:crypto';
-import { copyFileSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, unlinkSync, writeFileSync } from 'node:fs';
+import { copyFileSync, cpSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { Transform } from 'node:stream';
 import BetterSqlite3 from 'better-sqlite3';
@@ -11,15 +11,18 @@ import { EXPECTED_TABLES, missingTables, openSqlite, runMigrations, SCHEMA_VERSI
 import type { RestoreWarningCode } from './backupCodes.js';
 import { ArchiveRejectedError, HttpError } from './http.js';
 import type { RecoverySession } from './operation.js';
+import { STORED_IMAGE_NAME, uploadsDir, validateImage } from './images.js';
 import { parseHash } from './passwords.js';
+import { imageLimits } from '../src/lib/validation.js';
 import { readSettings } from './repository/settings.js';
 import { extractEntry, isSafePath, openSafeZip, writeZip, type SafeZip } from './zip.js';
 
 /**
- * Backup and restore (§12) for a SQLite app without uploads. A backup is one
- * ZIP: `manifest.json`, `database.sqlite` (an online-backup snapshot with the
- * sessions deleted, VACUUMed, journal_mode DELETE) and `config.yaml` when one
- * exists (BAK-2). `.env` and the log store are never included. A restore
+ * Backup and restore (§12). A backup is one ZIP: `manifest.json`,
+ * `database.sqlite` (an online-backup snapshot with the sessions deleted,
+ * VACUUMed, journal_mode DELETE), `uploads/<uuid>.<ext>` for every image the
+ * database references (#107), taken with no data write in between (BAK-9),
+ * and `config.yaml` when one exists (BAK-2). `.env` and the log store are never included. A restore
  * validates the whole upload, saves a pre-restore backup, swaps the database
  * file and checks it, and rolls back on failure (BAK-3, BAK-4, BAK-10); if even
  * the rollback fails, the app stays in maintenance (BAK-11). It never writes
@@ -28,8 +31,9 @@ import { extractEntry, isSafePath, openSafeZip, writeZip, type SafeZip } from '.
 
 export const backupFormat = 'agt-trivia-backup';
 export const backupFormatVersion = 1;
-/** Every path a backup archive may contain (SEC-10). */
-const archivePaths = new Set(['manifest.json', 'database.sqlite', 'config.yaml']);
+/** Every path a backup archive may contain (SEC-10): the fixed files and stored images. */
+const archivePath = (path: string) => ['manifest.json', 'database.sqlite', 'config.yaml'].includes(path)
+  || (path.startsWith('uploads/') && STORED_IMAGE_NAME.test(path.slice('uploads/'.length)));
 const manifestFields = ['format', 'formatVersion', 'appVersion', 'schemaVersion', 'createdAt', 'files'];
 const maxManifestBytes = 1024 * 1024;
 const maxConfigBytes = 1024 * 1024;
@@ -53,7 +57,7 @@ export interface RestoreReport {
   createdAt: string;
   appVersion: string;
   schemaVersion: { backup: number; current: number };
-  counts: { categories: number; questions: number; members: number; admin: number; settings: number };
+  counts: { categories: number; questions: number; members: number; images: number; admin: number; settings: number };
   adminUsername: string | null;
   /** Dashboard settings the backup has that this installation's config.yaml locks: dropped (CFG-8). */
   ignoredSettings: string[];
@@ -67,7 +71,7 @@ export interface RestoreReport {
 export interface BackupHooks {
   /** After the snapshot, while the backup state still holds. */
   afterSnapshot?(): Promise<void> | void;
-  /** BAK-4 step 4 done: the new database is in place. */
+  /** BAK-4 step 4 done: the new database and uploads are in place. */
   afterSwap?(): void;
   /** Inside the step 6.1 transaction. */
   duringCommit?(): void;
@@ -191,20 +195,29 @@ function openUntrusted(file: string) {
   }
 }
 
-/** BAK-4 step 5: the health check of a database about to serve, live or restored. */
-function healthCheck(sqlite: Sqlite) {
+/** The file names of the images a database references (#107). */
+function imageFiles(sqlite: Sqlite) {
+  return (sqlite.prepare('SELECT file_name FROM images').all() as { file_name: string }[]).map((row) => row.file_name);
+}
+
+/** BAK-4 step 5: the health check of a database about to serve, live or restored, and its uploads. */
+function healthCheck(sqlite: Sqlite, uploads: string) {
   const integrity = sqlite.pragma('integrity_check') as { integrity_check: string }[];
   if (integrity.length !== 1 || integrity[0].integrity_check !== 'ok') throw new Error('PRAGMA integrity_check failed.');
   if ((sqlite.pragma('foreign_key_check') as unknown[]).length) throw new Error('PRAGMA foreign_key_check found violations.');
   if (schemaVersion(sqlite) !== SCHEMA_VERSION) throw new Error(`The schema version is ${schemaVersion(sqlite)}, not ${SCHEMA_VERSION}.`);
   const missing = missingTables(sqlite);
   if (missing.length) throw new Error(`Tables are missing: ${missing.join(', ')}.`);
+  const absent = imageFiles(sqlite).find((name) => !existsSync(join(uploads, name)));
+  if (absent) throw new Error(`uploads/${absent} is missing.`);
 }
 
 interface Inspection {
   report: RestoreReport;
   /** The backup's database, checked and migrated, in the work directory. */
   databaseFile: string;
+  /** The backup's images, each checked, in the work directory (#107). */
+  uploadsDir: string;
 }
 
 export class BackupService {
@@ -237,9 +250,18 @@ export class BackupService {
    * the operation lock, so no data write runs meanwhile. The copy then loses
    * its sessions (AUTH-8) and is VACUUMed with journal_mode DELETE (BAK-2).
    */
-  private async snapshot(file: string) {
+  private async snapshot(dir: string) {
     this.context.db.connection.pragma('wal_checkpoint(PASSIVE)');
-    await this.context.db.connection.backup(file);
+    await this.context.db.connection.backup(join(dir, 'database.sqlite'));
+    // BAK-9: the images the snapshot references, copied under the same lock. Stored files never change.
+    const live = uploadsDir(this.context);
+    mkdirSync(join(dir, 'uploads'));
+    const missing: string[] = [];
+    for (const name of imageFiles(this.context.db.connection)) {
+      if (existsSync(join(live, name))) copyFileSync(join(live, name), join(dir, 'uploads', name));
+      else missing.push(name);
+    }
+    if (missing.length) this.log.warn({ source: 'backup', missing: missing.length }, `The backup lacks ${missing.length} missing image file(s): ${missing.join(', ')}. It cannot be restored until they are back.`);
   }
 
   private static finishSnapshot(file: string) {
@@ -254,13 +276,20 @@ export class BackupService {
     }
   }
 
-  /** Writes the BAK-2 archive of a finished snapshot to `zipFile`. */
-  private async archive(snapshotFile: string, zipFile: string) {
+  /** Writes the BAK-2 archive of a finished snapshot in `dir` to `zipFile`. */
+  private async archive(dir: string, zipFile: string) {
+    const snapshotFile = join(dir, 'database.sqlite');
     const entries: { path: string; data?: Buffer; file?: string }[] = [];
     const files: BackupManifest['files'] = [];
     const database = readFileSync(snapshotFile);
     entries.push({ path: 'database.sqlite', file: snapshotFile });
     files.push({ path: 'database.sqlite', size: database.length, sha256: sha256(database) });
+    for (const name of readdirSync(join(dir, 'uploads')).sort()) {
+      const file = join(dir, 'uploads', name);
+      const data = readFileSync(file);
+      entries.push({ path: `uploads/${name}`, file });
+      files.push({ path: `uploads/${name}`, size: data.length, sha256: sha256(data) });
+    }
     const configText = this.context.configFile.text;
     if (configText !== null) {
       const data = Buffer.from(configText, 'utf8');
@@ -288,7 +317,8 @@ export class BackupService {
   async createBackup() {
     const dir = this.workDir('backup');
     try {
-      const snapshot = join(dir, 'database.sqlite');
+      const snapshot = join(dir, 'snapshot');
+      mkdirSync(snapshot);
       await this.context.operations.begin('backup');
       try {
         await this.snapshot(snapshot);
@@ -296,7 +326,7 @@ export class BackupService {
       } finally {
         this.context.operations.end('idle');
       }
-      BackupService.finishSnapshot(snapshot);
+      BackupService.finishSnapshot(join(snapshot, 'database.sqlite'));
       const fileName = `agt-trivia-backup-${fileTimestamp()}.zip`;
       const file = join(dir, fileName);
       await this.archive(snapshot, file);
@@ -312,11 +342,10 @@ export class BackupService {
   private async preRestoreBackup() {
     const dir = this.workDir('pre-restore');
     try {
-      const snapshot = join(dir, 'database.sqlite');
-      await this.snapshot(snapshot);
-      BackupService.finishSnapshot(snapshot);
+      await this.snapshot(dir);
+      BackupService.finishSnapshot(join(dir, 'database.sqlite'));
       const fileName = `pre-restore-backup-${fileTimestamp()}.zip`;
-      await this.archive(snapshot, join(this.backupsDir, fileName));
+      await this.archive(dir, join(this.backupsDir, fileName));
       return fileName;
     } finally {
       rmSync(dir, { recursive: true, force: true });
@@ -332,9 +361,11 @@ export class BackupService {
   private async inspect(upload: string, dir: string): Promise<Inspection> {
     const limits = this.limits();
     if (statSync(upload).size > limits.maxZipBytes) throw new ArchiveRejectedError('too_large', `The file is larger than ${limits.maxZipBytes} bytes.`);
-    const zip = await openSafeZip(upload, { maxEntries: limits.maxEntries, maxUncompressedBytes: limits.maxUncompressedBytes }, archivePaths);
+    const zip = await openSafeZip(upload, { maxEntries: limits.maxEntries, maxUncompressedBytes: limits.maxUncompressedBytes }, archivePath);
     let configText: string | null = null;
     const databaseFile = join(dir, 'database.sqlite');
+    const stagedUploads = join(dir, 'uploads');
+    mkdirSync(stagedUploads);
     let manifest: BackupManifest;
     try {
       if (!zip.entries.some((entry) => entry.path === 'manifest.json')) throw new ArchiveRejectedError('missing_manifest', 'The archive has no manifest.json.');
@@ -361,6 +392,10 @@ export class BackupService {
           const hash = hasher();
           await extractEntry(zip, zip.entries.find((entry) => entry.path === file.path)!, databaseFile, [hash.stream]);
           digest = hash.digest();
+        } else if (file.path.startsWith('uploads/')) {
+          const data = await readEntry(zip, file.path, imageLimits.maxImageBytes.max);
+          digest = sha256(data);
+          writeFileSync(join(stagedUploads, file.path.slice('uploads/'.length)), data);
         } else {
           const data = await readEntry(zip, file.path, maxConfigBytes);
           digest = sha256(data);
@@ -388,6 +423,7 @@ export class BackupService {
       }
       const missing = missingTables(sqlite);
       if (missing.length) throw new ArchiveRejectedError('missing_tables', `The database lacks the tables ${missing.join(', ')}.`);
+      BackupService.checkUploads(sqlite, stagedUploads);
       const admin = sqlite.prepare('SELECT username, password_hash FROM admin WHERE id = 1').get() as { username: string; password_hash: string } | undefined;
       // AUTH-2: a hash that fails the format check could never sign in.
       if (admin && parseHash(admin.password_hash) === null) throw new ArchiveRejectedError('invalid_admin', 'The backup\'s Admin password hash is malformed or uses unsupported parameters.');
@@ -402,6 +438,7 @@ export class BackupService {
           categories: (sqlite.prepare('SELECT count(*) AS n FROM categories').get() as { n: number }).n,
           questions: (sqlite.prepare('SELECT count(*) AS n FROM questions').get() as { n: number }).n,
           members: (sqlite.prepare('SELECT count(*) AS n FROM members').get() as { n: number }).n,
+          images: (sqlite.prepare('SELECT count(*) AS n FROM images').get() as { n: number }).n,
           admin: admin ? 1 : 0,
           settings: settings.filter((key) => (settingKeys as readonly string[]).includes(key)).length,
         },
@@ -419,7 +456,33 @@ export class BackupService {
     } finally {
       sqlite.close();
     }
-    return { report, databaseFile };
+    return { report, databaseFile, uploadsDir: stagedUploads };
+  }
+
+  /**
+   * BAK-3 for uploads (#107): every image the database references is in the
+   * archive and passes the image checks (SEC-9), with the type, size and
+   * checksum its row records. Files nothing references are dropped.
+   */
+  private static checkUploads(sqlite: Sqlite, dir: string) {
+    const rows = sqlite.prepare('SELECT file_name, mime_type, size_bytes, sha256 FROM images').all() as { file_name: string; mime_type: string; size_bytes: number; sha256: string }[];
+    const referenced = new Set<string>();
+    for (const row of rows) {
+      const file = join(dir, row.file_name);
+      if (!existsSync(file)) throw new ArchiveRejectedError('invalid_upload', `uploads/${row.file_name} is referenced by the database but missing from the archive.`);
+      const data = readFileSync(file);
+      let detected: string;
+      try {
+        detected = validateImage(data, { maxBytes: imageLimits.maxImageBytes.max, fileName: row.file_name });
+      } catch {
+        throw new ArchiveRejectedError('invalid_upload', `uploads/${row.file_name} is not an image this app accepts.`);
+      }
+      if (detected !== row.mime_type || data.length !== row.size_bytes || sha256(data) !== row.sha256) {
+        throw new ArchiveRejectedError('invalid_upload', `uploads/${row.file_name} does not match what the database records about it.`);
+      }
+      referenced.add(row.file_name);
+    }
+    for (const name of readdirSync(dir)) if (!referenced.has(name)) rmSync(join(dir, name), { force: true });
   }
 
   /** `action=preview` (BAK-3): the report; nothing changes. */
@@ -446,7 +509,7 @@ export class BackupService {
     const recovery = lock.state === 'restore_failed';
     const dir = this.workDir('restore');
     try {
-      const { report, databaseFile } = await this.inspect(upload, dir);
+      const { report, databaseFile, uploadsDir: stagedUploads } = await this.inspect(upload, dir);
       await lock.begin('restore', { recovery, ownActivity: 1 });
       if (!recovery) lock.recovery = caller;
       let preRestore: string | null;
@@ -460,12 +523,17 @@ export class BackupService {
 
       const stamp = fileTimestamp();
       const live = this.context.db.file;
+      const liveUploads = uploadsDir(this.context);
+      const incomingUploads = `${liveUploads}.restore-new-${stamp}`;
       const setAside: [string, string][] = [];
+      /** Whether the restored uploads are in place, so a rollback must remove them. */
+      let uploadsSwapped = false;
       let dropped: string[];
       try {
-        // Step 4: the new file beside the live one; checkpoint and close; rename aside; rename into place; reopen.
+        // Step 4: the new files beside the live ones; checkpoint and close; rename aside; rename into place; reopen.
         const incoming = `${live}.restore-new-${stamp}`;
         copyFileSync(databaseFile, incoming);
+        cpSync(stagedUploads, incomingUploads, { recursive: true });
         if (this.context.db.open) this.context.db.connection.pragma('wal_checkpoint(TRUNCATE)');
         this.context.db.close();
         for (const suffix of ['', '-wal', '-shm']) {
@@ -475,12 +543,19 @@ export class BackupService {
           setAside.push([`${live}${suffix}`, aside]);
         }
         renameSync(incoming, live);
+        if (existsSync(liveUploads)) {
+          const aside = `${liveUploads}.restore-old-${stamp}`;
+          renameSync(liveUploads, aside);
+          setAside.push([liveUploads, aside]);
+        }
+        renameSync(incomingUploads, liveUploads);
+        uploadsSwapped = true;
         this.hooks.afterSwap?.();
         // Step 5: migrations, then the health check.
         const sqlite = openSqlite(live);
         this.context.db.replace(sqlite);
         runMigrations(sqlite);
-        healthCheck(sqlite);
+        healthCheck(sqlite, liveUploads);
         // SEC-8: a restored database without the generated secrets gets them here, as at startup (#45).
         if (ensureAttemptKey(this.context.db)) this.log.info({ source: 'backup' }, 'Generated the quiz attempt key for the restored data.');
         // Step 6.1: settings config.yaml locks, and every session, in one transaction.
@@ -494,14 +569,15 @@ export class BackupService {
           return present;
         }));
       } catch (error) {
-        this.failed(error, setAside, preRestore, recovery);
+        rmSync(incomingUploads, { recursive: true, force: true });
+        this.failed(error, setAside, uploadsSwapped, preRestore, recovery);
       }
 
       // Step 6.2: delete what was set aside; a failure is only a warning.
       const left: string[] = [];
       for (const [, aside] of setAside) {
         try {
-          (this.hooks.deleteSetAside ?? unlinkSync)(aside);
+          (this.hooks.deleteSetAside ?? ((path: string) => rmSync(path, { recursive: true })))(aside);
         } catch {
           left.push(aside);
         }
@@ -539,7 +615,7 @@ export class BackupService {
    * restore has nothing to roll back to, and a rollback that fails leaves the
    * app in `restore_failed` with the marker file (BAK-11).
    */
-  private failed(cause: unknown, setAside: [string, string][], preRestore: string | null, recovery: boolean): never {
+  private failed(cause: unknown, setAside: [string, string][], uploadsSwapped: boolean, preRestore: string | null, recovery: boolean): never {
     const lock = this.context.operations;
     this.log.error({ source: 'backup', err: cause }, 'The restore failed.');
     if (recovery) {
@@ -549,12 +625,15 @@ export class BackupService {
     try {
       this.context.db.close();
       const live = this.context.db.file;
+      const liveUploads = uploadsDir(this.context);
       for (const suffix of ['', '-wal', '-shm']) rmSync(`${live}${suffix}`, { force: true });
+      // The restored uploads go; the set-aside ones, if there were any, come back.
+      if (uploadsSwapped) rmSync(liveUploads, { recursive: true, force: true });
       for (const [original, aside] of setAside) renameSync(aside, original);
       this.hooks.duringRollback?.();
       const sqlite = openSqlite(live);
       this.context.db.replace(sqlite);
-      healthCheck(sqlite);
+      healthCheck(sqlite, liveUploads);
     } catch (rollbackError) {
       this.enterFailed(preRestore, rollbackError);
       throw new HttpError(500, 'internal', 'The restore failed and could not be rolled back. The app stays in maintenance.');

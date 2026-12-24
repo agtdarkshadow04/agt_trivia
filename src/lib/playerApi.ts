@@ -121,6 +121,19 @@ export const deleteCategory = (id: string, version: number) => (
   apiRequest<void>(`/api/member/categories/${encodeURIComponent(id)}?version=${version}`, { method: 'DELETE' })
 );
 
+/** Sets a category's cover (#107): a new image with its alt text, or only new alt text when `image` is null. */
+export function setCategoryCover(id: string, version: number, image: File | null, alt: string) {
+  const form = new FormData();
+  form.append('version', String(version));
+  form.append('alt', alt);
+  if (image) form.append('image', image);
+  return apiRequest<{ category: ManagedCategory; notices: FieldError[] }>(`/api/member/categories/${encodeURIComponent(id)}/cover`, { method: 'PUT', body: form });
+}
+
+export const removeCategoryCover = (id: string, version: number) => (
+  apiRequest<{ category: ManagedCategory; notices: FieldError[] }>(`/api/member/categories/${encodeURIComponent(id)}/cover?version=${version}`, { method: 'DELETE' })
+);
+
 // --- Member score history (#21) ----------------------------------------------------
 
 /** Sends a finished quiz's answers; the server grades them and keeps the result. */

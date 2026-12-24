@@ -31,7 +31,7 @@ describe('setting precedence (CFG-7)', () => {
   it('lists every setting in EDITABLE_SETTINGS order', () => {
     assert.deepEqual(settingStates(parseConfig(''), new Map()).map((state) => state.key), [
       'site.title', 'site.supportUrl', 'quiz.shortLength', 'quiz.longLength',
-      'ranked.enabled', 'ranked.questionsPerRun', 'ranked.secondsPerQuestion', 'ranked.ratingRuns', 'ranked.cooldownDays', 'ranked.boardSize',
+      'ranked.enabled', 'ranked.questionsPerRun', 'ranked.secondsPerQuestion', 'ranked.ratingRuns', 'ranked.cooldownDays', 'ranked.boardSize', 'uploads.maxImageBytes',
       'backup.maxZipBytes', 'backup.maxUncompressedBytes', 'backup.maxEntries', 'iam.enabled', 'logs.serverRetentionDays', 'logs.serverMaxEntries', 'logs.auditRetentionDays', 'logs.auditMaxEntries',
     ]);
   });
@@ -63,7 +63,7 @@ describe('GET /api/settings/public (CFG-10)', () => {
       const response = await app.inject('/api/settings/public');
       assert.equal(response.statusCode, 200);
       assert.deepEqual(response.json(), {
-        siteTitle: 'Trivia Night', supportUrl: 'https://www.nms-agt.com/support', quizShortLength: 10, quizLongLength: 40, iam: { signIn: false }, agtSignIn: false, ranked: false,
+        siteTitle: 'Trivia Night', supportUrl: 'https://www.nms-agt.com/support', quizShortLength: 10, quizLongLength: 40, iam: { signIn: false }, agtSignIn: false, ranked: false, maxImageBytes: 10485760,
       });
     } finally {
       await app.close();

@@ -6,7 +6,7 @@ import { errorReply, HttpError, RateLimitedError } from '../http.js';
 import { withDataWrite } from '../dataWrite.js';
 import { insertRun } from '../repository/ranked.js';
 import { apiRoutes } from '../routes.js';
-import { adminCookie, createMember, memberCookie, seedQuiz, testContext, totalChanges } from './helpers.js';
+import { adminCookie, coverCategory, createMember, memberCookie, seedQuiz, testContext, totalChanges } from './helpers.js';
 
 describe('the route table', () => {
   // Ranked mode on, so its GET routes answer 200 like every other (#66).
@@ -39,13 +39,15 @@ describe('the route table', () => {
     const run = await withDataWrite(context.operations, () => insertRun(context.db, {
       memberId: tester.id, secondsPerQuestion: 20, questions: questions.map((question) => ({ id: question.id, categoryId: category.id })),
     }));
+    const imageId = await coverCategory(context, category.id);
     const credentials = { admin: { cookie }, member: { cookie: member }, none: {}, csrf: {} };
     const queries: Record<string, string> = { '/export': '?format=jsonl', '/quiz': '?length=all' };
     for (const route of apiRoutes.filter((entry) => entry.method === 'GET')) {
       assert.equal(route.writesData, false, route.url);
       const before = totalChanges(context);
       const query = Object.entries(queries).find(([suffix]) => route.url.endsWith(suffix))?.[1] ?? '';
-      const id = route.url.startsWith('/api/member/questions/') ? questions[0].id : route.url.startsWith('/api/member/ranked/runs/') ? run.id : category.id;
+      const id = route.url.startsWith('/api/member/questions/') ? questions[0].id : route.url.startsWith('/api/member/ranked/runs/') ? run.id
+        : route.url.startsWith('/api/images/') ? imageId : category.id;
       const url = route.url.replace(':id', id);
       const response = await app.inject({ url: `${url}${query}`, headers: credentials[route.auth] });
       assert.equal(response.statusCode, 200, route.url);

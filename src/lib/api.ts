@@ -60,6 +60,19 @@ export interface PublicCategory {
   priority: number;
   /** Approved questions. */
   questionCount: number;
+  /** The cover image (#107): served at `imageUrl(cover.imageId)`, with its alt text. */
+  cover: CategoryCover | null;
+}
+
+/** A category's cover image (#107). */
+export interface CategoryCover {
+  imageId: string;
+  alt: string;
+}
+
+/** Where the server serves an uploaded image (#107). */
+export function imageUrl(imageId: string) {
+  return `/api/images/${encodeURIComponent(imageId)}`;
 }
 
 export type QuizLength = 'short' | 'long' | 'all';
@@ -122,6 +135,8 @@ export interface PublicSettings {
   agtSignIn: boolean;
   /** `ranked.enabled` (#66). */
   ranked: boolean;
+  /** `uploads.maxImageBytes` (#107): the largest image a Moderator can upload. */
+  maxImageBytes: number;
 }
 
 // --- Question authoring and review (#19) -----------------------------------------
@@ -233,6 +248,7 @@ export interface ManagedCategory {
   description: string;
   priority: number;
   questionCounts: Record<MemberQuestionStatus, number>;
+  cover: CategoryCover | null;
   version: number;
   createdAt: string;
   updatedAt: string;

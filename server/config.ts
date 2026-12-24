@@ -2,7 +2,7 @@ import { readFileSync, statSync } from 'node:fs';
 import { Type, type Static, type TSchema } from '@sinclair/typebox';
 import { Value } from '@sinclair/typebox/value';
 import { parse as parseYaml } from 'yaml';
-import { backupLimits, quizLengthLimits, quizLengthsError, rankedLimits } from '../src/lib/validation.js';
+import { backupLimits, imageLimits, quizLengthLimits, quizLengthsError, rankedLimits } from '../src/lib/validation.js';
 
 /**
  * `config.yaml`: its TypeBox schema (CFG-3), the standard keys (CFG-5) and the
@@ -69,6 +69,11 @@ export const EDITABLE_SETTINGS = {
   ),
   'ranked.boardSize': editable(
     integer(rankedLimits.boardSize.min, rankedLimits.boardSize.max), 20, 'How many members the ranked board shows (3-100).',
+  ),
+  'uploads.maxImageBytes': editable(
+    integer(imageLimits.maxImageBytes.min, imageLimits.maxImageBytes.max),
+    imageLimits.maxImageBytes.max,
+    'Largest image upload in bytes (1024-10485760, SEC-9).',
   ),
   'backup.maxZipBytes': editable(
     integer(backupLimits.maxZipBytes.min, backupLimits.maxZipBytes.max),
@@ -150,6 +155,8 @@ export const ConfigSchema = Type.Object({
     logDatabaseFile: Type.String({ minLength: 1, default: 'logs.sqlite' }),
     /** Pre-restore backups and the temporary files of backups and restores, relative to dataDir (BAK-4). */
     backupsDir: Type.String({ minLength: 1, default: 'backups' }),
+    /** Uploaded images, relative to dataDir (DATA-9, #107). */
+    uploadsDir: Type.String({ minLength: 1, default: 'uploads' }),
   }),
   session: group({
     ttlHours: Type.Number({ minimum: 1, maximum: 168, default: 12 }),
@@ -162,6 +169,8 @@ export const ConfigSchema = Type.Object({
     adminUploads: rateLimit(120, 15),
     /** Practice answers checked on the server (#98): one per question played. */
     quizChecks: rateLimit(600, 15),
+    /** Image uploads by Moderators (#107), counted like the Admin's uploads. */
+    imageUploads: rateLimit(120, 15),
   }),
   site: group({
     title: fileSetting('site.title'),
@@ -178,6 +187,9 @@ export const ConfigSchema = Type.Object({
     ratingRuns: fileSetting('ranked.ratingRuns'),
     cooldownDays: fileSetting('ranked.cooldownDays'),
     boardSize: fileSetting('ranked.boardSize'),
+  }),
+  uploads: group({
+    maxImageBytes: fileSetting('uploads.maxImageBytes'),
   }),
   backup: group({
     maxZipBytes: fileSetting('backup.maxZipBytes'),
