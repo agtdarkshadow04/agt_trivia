@@ -104,6 +104,40 @@ export interface PublicQuestion {
 }
 
 /** `POST /api/quiz/check` (#98): one answer checked on the server. */
+/** #110: one of the day's questions, with its place and category. */
+export interface DailyQuestion extends PublicQuestion {
+  position: number;
+  category: { shortName: string; name: string };
+}
+
+/** #110: how each question of a member's attempt turned out; never the answer given. */
+export interface DailyAttempt {
+  questionCount: number;
+  correctCount: number;
+  countedCount: number;
+  finished: boolean;
+  answers: { position: number; status: 'pending' | 'answered' | 'left_out'; correct: boolean }[];
+}
+
+/** #110: days in a row the member finished the Daily Challenge, and the longest such run. */
+export interface DailyStreak {
+  current: number;
+  best: number;
+}
+
+/** #110: today's Daily Challenge. */
+export interface PublicDaily {
+  day: string;
+  nextDayAt: string;
+  questions: DailyQuestion[];
+}
+
+/** #110: today's Daily Challenge for a member, with their attempt and streak. */
+export interface MemberDaily extends PublicDaily {
+  attempt: DailyAttempt | null;
+  streak: DailyStreak;
+}
+
 export interface AnswerCheck extends CorrectAnswer {
   questionId: string;
   correct: boolean;
@@ -144,6 +178,8 @@ export interface PublicSettings {
   agtSignIn: boolean;
   /** `ranked.enabled` (#66). */
   ranked: boolean;
+  /** `daily.enabled` (#110). */
+  daily: boolean;
   /** `uploads.maxImageBytes` (#107): the largest image a Moderator can upload. */
   maxImageBytes: number;
 }
@@ -275,6 +311,8 @@ export interface HomePage {
   recentQuestions: { id: string; type: QuestionType; prompt: string; authorCredit: string | null; approvedAt: string; category: { shortName: string; name: string } }[];
   /** The top of the ranked board while Ranked mode is on, else null. */
   rankedBoard: RankedBoardEntry[] | null;
+  /** #110: today's Daily Challenge while it is on, else null. */
+  daily: { day: string; questionCount: number } | null;
 }
 
 export interface CategoryBody {

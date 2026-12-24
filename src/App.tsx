@@ -13,6 +13,7 @@ import { Layout } from './components/Layout';
 import { SignIn } from './components/MemberAccount';
 import { BackToCategories, LengthChoice, QuestionView, Results } from './components/QuizPlay';
 import { QuestionWorkshop } from './components/QuestionWorkshop';
+import { DailyChallenge } from './components/DailyChallenge';
 import { RankedBoard } from './components/RankedBoard';
 import { RankedPage } from './components/RankedPlay';
 import { CategoryManager } from './components/CategoryManager';
@@ -185,6 +186,7 @@ export function App() {
         : page === 'questions' ? member !== null && canAuthor(member.role)
           : page === 'ranked' ? member !== null && (data.status !== 'ready' || data.settings.ranked)
             : page === 'board' ? data.status !== 'ready' || data.settings.ranked
+            : page === 'daily' ? data.status !== 'ready' || data.settings.daily
             : member?.role === 'Moderator');
   useEffect(() => {
     if (!allowedPage) {
@@ -229,6 +231,8 @@ export function App() {
     content = <RankedPage onActive={setRankedActive} onBoard={() => openPage('board')} />;
   } else if (page === 'board') {
     content = <RankedBoard signedIn={Boolean(member)} onPlay={() => openPage('ranked')} />;
+  } else if (page === 'daily' && member !== undefined) {
+    content = <DailyChallenge member={member} onSignIn={() => openPage('login')} />;
   } else if (page === 'scores' && member) {
     content = <ScoresPage onCleared={refreshStats} />;
   } else if (page === 'categories' && member) {
@@ -240,7 +244,7 @@ export function App() {
   } else if (data.status === 'loading') content = <LoadState message={t.quiz.loadingCategories} />;
   else if (data.status === 'error') content = <LoadState message="" cause={data.cause} onRetry={() => void load()} />;
   else if (page === null && code === null) {
-    content = <Home onCategories={() => navigate(null)} onChoose={(shortName) => navigate(shortName)} onRankedBoard={() => openPage('board')} />;
+    content = <Home member={member} onCategories={() => navigate(null)} onChoose={(shortName) => navigate(shortName)} onRankedBoard={() => openPage('board')} onDaily={() => openPage('daily')} />;
   } else if (!playable) {
     content = <CategoryList categories={data.categories} stats={stats} notice={notice} onChoose={(chosen) => navigate(chosen.shortName)} onRankedBoard={data.settings.ranked ? () => openPage('board') : undefined} />;
   } else if (play === null) {

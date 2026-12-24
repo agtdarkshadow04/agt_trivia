@@ -25,6 +25,11 @@ export const rankedLimits = {
   boardSize: { min: 3, max: 100 },
 } as const;
 
+/** CFG-6: the Daily Challenge's limits (`daily.*`, #110). */
+export const dailyLimits = {
+  questionCount: { min: 3, max: 20 },
+} as const;
+
 /** CFG-6: the allowed backup upload limits (`backup.*`). */
 export const backupLimits = {
   maxZipBytes: { min: 1024, max: 2 * 1024 * 1024 * 1024 },

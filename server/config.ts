@@ -2,7 +2,7 @@ import { readFileSync, statSync } from 'node:fs';
 import { Type, type Static, type TSchema } from '@sinclair/typebox';
 import { Value } from '@sinclair/typebox/value';
 import { parse as parseYaml } from 'yaml';
-import { backupLimits, imageLimits, quizLengthLimits, quizLengthsError, rankedLimits } from '../src/lib/validation.js';
+import { backupLimits, dailyLimits, imageLimits, quizLengthLimits, quizLengthsError, rankedLimits } from '../src/lib/validation.js';
 
 /**
  * `config.yaml`: its TypeBox schema (CFG-3), the standard keys (CFG-5) and the
@@ -69,6 +69,10 @@ export const EDITABLE_SETTINGS = {
   ),
   'ranked.boardSize': editable(
     integer(rankedLimits.boardSize.min, rankedLimits.boardSize.max), 20, 'How many members the ranked board shows (3-100).',
+  ),
+  'daily.enabled': editable(Type.Boolean(), true, 'Whether the Daily Challenge is offered: the same questions for everyone each UTC day (#110).'),
+  'daily.questionCount': editable(
+    integer(dailyLimits.questionCount.min, dailyLimits.questionCount.max), 5, 'Questions in the Daily Challenge (3-20).',
   ),
   'uploads.maxImageBytes': editable(
     integer(imageLimits.maxImageBytes.min, imageLimits.maxImageBytes.max),
@@ -187,6 +191,10 @@ export const ConfigSchema = Type.Object({
     ratingRuns: fileSetting('ranked.ratingRuns'),
     cooldownDays: fileSetting('ranked.cooldownDays'),
     boardSize: fileSetting('ranked.boardSize'),
+  }),
+  daily: group({
+    enabled: fileSetting('daily.enabled'),
+    questionCount: fileSetting('daily.questionCount'),
   }),
   uploads: group({
     maxImageBytes: fileSetting('uploads.maxImageBytes'),

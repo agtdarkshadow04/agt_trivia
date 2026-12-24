@@ -12,6 +12,7 @@ import { questionRoutes } from './questionRoutes.js';
 import { reportRoutes } from './reportRoutes.js';
 import { quizRoutes } from './quizRoutes.js';
 import { rankedRoutes } from './rankedRoutes.js';
+import { dailyRoutes } from './dailyRoutes.js';
 import { homeRoutes } from './home.js';
 import { readSettings } from './repository/settings.js';
 import * as S from './schemas.js';
@@ -36,7 +37,7 @@ import { currentSettings, updateSettings } from './settings.js';
 export type RouteAuth = 'none' | 'csrf' | 'admin' | 'member';
 export type HttpMethod = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
 /** One OpenAPI tag per route: `public`, `auth`, `admin`, or a resource name (API-11). */
-export type RouteTag = 'public' | 'auth' | 'admin' | 'members' | 'questions' | 'reports' | 'categories' | 'results' | 'ranked';
+export type RouteTag = 'public' | 'auth' | 'admin' | 'members' | 'questions' | 'reports' | 'categories' | 'results' | 'ranked' | 'daily';
 /** Rate-limit buckets (SEC-7), each counted separately per route and client address; `rateLimits.*` in config.yaml. */
 export type RateLimitName = 'login' | 'setup' | 'adminUploads' | 'quizChecks' | 'imageUploads';
 
@@ -103,6 +104,7 @@ export function publicSettings(context: AppContext): PublicSettings {
     // Deprecated since 3.0.0 (VER-10): the same value as `iam.signIn`, removed in 4.0.0.
     agtSignIn: iamStatus(context, values).available,
     ranked: values['ranked.enabled'],
+    daily: values['daily.enabled'],
     maxImageBytes: values['uploads.maxImageBytes'],
   };
 }
@@ -273,4 +275,4 @@ const coreRoutes: readonly RouteDefinition[] = [
   },
 ];
 
-export const apiRoutes: readonly RouteDefinition[] = [...coreRoutes, ...quizRoutes, ...homeRoutes, ...memberRoutes, ...questionRoutes, ...reportRoutes, ...categoryRoutes, ...resultRoutes, ...rankedRoutes, ...logRoutes, ...importRoutes, ...backupRoutes];
+export const apiRoutes: readonly RouteDefinition[] = [...coreRoutes, ...quizRoutes, ...homeRoutes, ...memberRoutes, ...questionRoutes, ...reportRoutes, ...categoryRoutes, ...resultRoutes, ...rankedRoutes, ...dailyRoutes, ...logRoutes, ...importRoutes, ...backupRoutes];

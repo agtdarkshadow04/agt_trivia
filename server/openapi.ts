@@ -66,6 +66,7 @@ export function registerOpenApi(app: FastifyInstance, version: string) {
         { name: 'categories', description: "The Moderators' category management (#20)." },
         { name: 'results', description: "Each member's own score history (#21)." },
         { name: 'ranked', description: 'Ranked mode: server-run, timed runs, and the categories they draw from (#66).' },
+        { name: 'daily', description: 'The Daily Challenge: the same questions for everyone each UTC day, members\' attempts and streaks (#110).' },
       ],
     },
     // A multipart route validates no parsed body; the document shows its form fields (BAK-1).

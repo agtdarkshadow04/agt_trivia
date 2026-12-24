@@ -88,6 +88,14 @@
 #   # How many members the ranked board shows (3-100).
 #   boardSize: 20
 
+# daily:
+#   # The Daily Challenge (README, Daily Challenge): the same questions for
+#   # everyone each UTC day, from the categories the Admin includes. Members get
+#   # one attempt a day and a streak.
+#   enabled: true
+#   # Questions in the Daily Challenge (3-20).
+#   questionCount: 5
+
 # iam:
 #   # AGT sign-in: members sign in with their AGT account through AGT IAM
 #   # (README, AGT sign-in). Off by default; also editable in the dashboard.

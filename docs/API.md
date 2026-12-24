@@ -96,6 +96,22 @@ in a row after the first adds 10, up to 50. A member's **rating** is the mean sc
 turned on **Show me publicly** (`leaderboardOptIn`) by rating, then accuracy, then who reached it first; members with fewer than 3
 ended runs are listed as `provisional`. Display names only (API-3).
 
+## Daily Challenge (#110)
+
+While `daily.enabled` is on (`403 daily_closed` otherwise), everyone gets the same `daily.questionCount` questions
+each UTC day. They are worked out, not stored: each approved question of the categories the Admin includes
+(`categories.daily`, on for every category until the Admin leaves it out) gets a score from an HMAC of the day and its
+ID under a key in `app_secrets` (SEC-8), and the lowest scores are taken in turn from each category. Drawing writes
+nothing, and nobody can tell a later day's questions in advance. `GET /api/daily` returns them without their answers.
+
+Visitors check each answer with `POST /api/daily/check` (`{ day, questionId, answer }`), which stores nothing. A
+member answers with `POST /api/member/daily/answers` instead: the first answer of the day starts their **one
+attempt**, which keeps that day's questions, and the first answer to each question is final (`409 daily_answered`).
+Both refuse a `day` that is not today (`409 daily_day_over`, with the current `day`), so a challenge left open past
+midnight UTC ends. A question unapproved or deleted before the member answers it is left out. A finished attempt
+counts towards the member's **streak**: the days in a row they finished it, up to today, or up to yesterday while
+today's is still open. Neither response records nor returns the answer given beyond its check.
+
 ## Question reports (#46)
 
 Any signed-in member can report a problem with an **approved** question (any other status, or an unknown ID, answers
@@ -210,8 +226,8 @@ twice adds nothing. The audit log records the action, the files and the counts, 
 | Method and path | Purpose |
 | --- | --- |
 | `GET /api/health` | `{ "status": "ok" }` when the server and its database answer (SRV-11) |
-| `GET /api/settings/public` | The settings the player UI needs: `siteTitle`, `supportUrl`, `quizShortLength`, `quizLongLength`, `iam` (`{ signIn }`: AGT sign-in is on and configured, spec IAM-1), `agtSignIn` (the same value; **deprecated** since 3.0.0, removed in 4.0.0: read `iam.signIn`) `ranked` (`ranked.enabled`, #66) and `maxImageBytes` (`uploads.maxImageBytes`, #107) (CFG-10). `leaderboards` was removed in 3.0.0 (#96) |
-| `GET /api/home` | The home page (#109): `{ featured, community, recentQuestions, rankedBoard }`. `featured` is `{ category, chosen }` (`category` as in `GET /api/categories`; `chosen` when a Moderator featured it, otherwise the day's category, a different playable one each UTC day) or null when no category has approved questions; `community` is `{ questionCount, categoryCount, writerCount }` (approved questions, the categories with any, and the members and credited authors who wrote one); `recentQuestions` the latest 5 approved, newest first, `[{ id, type, prompt, authorCredit, approvedAt, category: { shortName, name } }]`, prompts only; `rankedBoard` the top 3 entries of `GET /api/ranked/leaderboard` while Ranked mode is on, else null. Writes nothing |
+| `GET /api/settings/public` | The settings the player UI needs: `siteTitle`, `supportUrl`, `quizShortLength`, `quizLongLength`, `iam` (`{ signIn }`: AGT sign-in is on and configured, spec IAM-1), `agtSignIn` (the same value; **deprecated** since 3.0.0, removed in 4.0.0: read `iam.signIn`) `ranked` (`ranked.enabled`, #66), `daily` (`daily.enabled`, #110) and `maxImageBytes` (`uploads.maxImageBytes`, #107) (CFG-10). `leaderboards` was removed in 3.0.0 (#96) |
+| `GET /api/home` | The home page (#109): `{ featured, community, recentQuestions, rankedBoard, daily }`. `featured` is `{ category, chosen }` (`category` as in `GET /api/categories`; `chosen` when a Moderator featured it, otherwise the day's category, a different playable one each UTC day) or null when no category has approved questions; `community` is `{ questionCount, categoryCount, writerCount }` (approved questions, the categories with any, and the members and credited authors who wrote one); `recentQuestions` the latest 5 approved, newest first, `[{ id, type, prompt, authorCredit, approvedAt, category: { shortName, name } }]`, prompts only; `rankedBoard` the top 3 entries of `GET /api/ranked/leaderboard` while Ranked mode is on, else null; `daily` is `{ day, questionCount }` while the Daily Challenge is on (#110), else null. Writes nothing |
 | `GET /api/categories` | Every category, `[{ id, shortName, name, description, priority, questionCount, cover }]`, lower `priority` first, then by name; `questionCount` counts approved questions; `cover` is `{ imageId, alt }` or null (#107). A plain array (API-8) |
 | `GET /api/images/{id}` | An uploaded image anyone may see: a category's cover (#107) or the image of an approved question (#108): the file with its detected `Content-Type`, `Content-Disposition: inline` and `X-Content-Type-Options: nosniff` (SEC-9); its `ETag` is its SHA-256, and a matching `If-None-Match` answers `304`. Any other ID answers `404 not_found` |
 | `GET /api/categories/{id}/quiz?length=short\|long\|all` | A random quiz: `{ category, length, questions, attempt }`, with `quiz.shortLength`, `quiz.longLength` or all approved questions (fewer when the category has fewer). Each question is `{ id, type, prompt, choices: [{ id, text }], matches: [{ id, text }], unit, multiAnswer, image, authorCredit }` (`image` is `{ imageId, alt }` or null, #108) (see *Question types*), choices shuffled anew for every quiz (each keeps its ID); `multiAnswer` is true when more than one choice is correct. Since 3.0.0 there is no answer key (`correctChoiceIds` was removed, #98): check each answer with `POST /api/quiz/check`. `attempt` is `{ id, token, expiresAt }`, the signed attempt the check and a member's result take (#45). An unknown or malformed `id` answers `404 not_found` |
@@ -263,6 +279,11 @@ twice adds nothing. The audit log records the action, the files and the counts, 
 | `GET /api/member/ranked/me` | `{ enabled, questionsPerRun, secondsPerQuestion, rating, runs, provisional, accuracy, rank, activeRunId, history }`: the member's own rating and latest 20 ended runs (totals only) |
 | `GET /api/ranked/leaderboard` | Public while `ranked.enabled` is on: `{ ratingRuns, provisionalRuns, entries: [{ rank, displayName, rating, runs, accuracy }], provisional: [...] }` |
 | `GET /api/admin/ranked/categories`, `PUT /api/admin/ranked/categories` | Every category `{ id, shortName, name, questionCount, ranked }` (`questionCount`: approved questions without an image, what ranked runs draw from, #108); `PUT { categories: [{ id, ranked }] }` changes only those listed; `200 { categories, notices }` |
+| `GET /api/daily` | Today's Daily Challenge (#110): `{ day, nextDayAt, questions }`, each question as in a quiz with its `position`; empty when no included category has approved questions. Writes nothing |
+| `POST /api/daily/check` | `{ day, questionId, answer }`: checks a visitor's answer like `POST /api/quiz/check`; stores nothing |
+| `GET /api/member/daily` | `{ day, nextDayAt, questions, attempt, streak }`: once the member has answered, their attempt's questions; `attempt` is `{ questionCount, correctCount, countedCount, finished, answers: [{ position, status, correct }] }` or null; `streak` is `{ current, best }` |
+| `POST /api/member/daily/answers` | `{ day, questionId, answer }`: records the member's final answer; `200 { check, attempt, streak }` with `check` as in `POST /api/quiz/check` |
+| `GET /api/admin/daily/categories`, `PUT /api/admin/daily/categories` | Every category `{ id, shortName, name, questionCount, daily }`; `PUT { categories: [{ id, daily }] }` changes only those listed; `200 { categories, notices }` |
 | `GET /api/admin/members` | Member accounts, newest first: `{ items, nextCursor }` (API-8; `limit`, `cursor`, `q` to search usernames and display names, and `idleDays` for the members who never signed in or not for that many days, #48). Each has `lastSignInAt`, null until the first sign-in |
 | `POST /api/admin/members` | `{ username, displayName, role, password }`: creates a local member; `201 { member, notices }` |
 | `PUT /api/admin/members/{id}` | `{ displayName, role, isActive }`; a role change or deactivation signs the member out; for an AGT member only `isActive` may change (`409 managed_by_iam`); `200 { member, notices }` |
@@ -315,6 +336,9 @@ and `fields` lists field-level problems, each with a `field` (the request proper
 | `ranked_closed` | 403 | A ranked run or the ranked board while `ranked.enabled` is off (#66) | — |
 | `ranked_unavailable` | 409 | A ranked run cannot start: the included categories have too few approved questions, or too few the member has not seen within `ranked.cooldownDays` (#66) | `{ reason: 'too_few_questions' \| 'cooldown', count }` |
 | `run_not_active` | 409 | The ranked run has ended (#66) | `{ status }` |
+| `daily_closed` | 403 | The Daily Challenge while `daily.enabled` is off (#110) | — |
+| `daily_day_over` | 409 | The answer is for another day's challenge than today's (UTC) (#110) | `{ day }`: today |
+| `daily_answered` | 409 | The member has answered this question of today's challenge already (#110) | — |
 | `question_not_current` | 409 | An answer to a question of the run that is not the one being shown (#66) | — |
 | `image_rejected` | 415 | An uploaded image is not a PNG, JPEG, WebP or GIF by its contents (never SVG), or its declared type or extension names another type (#107, SEC-9) | — |
 | `report_exists` | 409 | The member already has an open report on this question; nothing was saved | — |

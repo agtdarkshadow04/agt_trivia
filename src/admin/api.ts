@@ -150,6 +150,22 @@ export const saveRankedCategories = (categories: readonly { id: string; ranked: 
   adminRequest<{ categories: RankedCategory[] }>('/api/admin/ranked/categories', { method: 'PUT', body: { categories } })
 );
 
+// --- Daily Challenge (#110) -----------------------------------------------------
+
+export interface DailyCategory {
+  id: string;
+  shortName: string;
+  name: string;
+  questionCount: number;
+  daily: boolean;
+}
+
+export const listDailyCategories = () => adminRequest<DailyCategory[]>('/api/admin/daily/categories');
+
+export const saveDailyCategories = (categories: readonly { id: string; daily: boolean }[]) => (
+  adminRequest<{ categories: DailyCategory[] }>('/api/admin/daily/categories', { method: 'PUT', body: { categories } })
+);
+
 // --- Logs (LOG-18) -------------------------------------------------------------
 
 export type LogKind = 'server' | 'audit';

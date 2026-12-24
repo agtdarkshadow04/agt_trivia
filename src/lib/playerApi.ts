@@ -1,4 +1,4 @@
-import type { AnswerCheck, CategoryBody, CategoryStats, HomePage, MyRanked, RankedLeaderboard, RankedQuestion, RankedRun, ManagedCategory, QuizResultRecord, MemberQuestion, MemberQuestionStatus, MemberSession, PublicCategory, PublicQuiz, PublicSettings, QuestionBody, QuestionCounts, QuestionPage, QuestionReport, QuizLength } from './api.js';
+import type { AnswerCheck, CategoryBody, DailyAttempt, DailyStreak, MemberDaily, PublicDaily, CategoryStats, HomePage, MyRanked, RankedLeaderboard, RankedQuestion, RankedRun, ManagedCategory, QuizResultRecord, MemberQuestion, MemberQuestionStatus, MemberSession, PublicCategory, PublicQuiz, PublicSettings, QuestionBody, QuestionCounts, QuestionPage, QuestionReport, QuizLength } from './api.js';
 import type { FieldError } from './errors.js';
 import type { PlayerAnswer } from './questionTypes.js';
 import { ApiError, apiRequest } from './client.js';
@@ -24,6 +24,32 @@ export async function checkAnswer(attemptToken: string, questionId: string, answ
     throw cause;
   }
 }
+
+/** #110: today's Daily Challenge, for visitors. */
+export const getDaily = () => apiRequest<PublicDaily>('/api/daily');
+
+/** #110: today's Daily Challenge for the signed-in member, with their attempt and streak. */
+export const getMemberDaily = () => apiRequest<MemberDaily>('/api/member/daily');
+
+/** Like `checkAnswer()`: `withdrawn` when the question is no longer one of today's. */
+async function withdrawnOn404<T>(work: Promise<T>): Promise<T | 'withdrawn'> {
+  try {
+    return await work;
+  } catch (cause) {
+    if (cause instanceof ApiError && cause.status === 404 && cause.code === 'not_found') return 'withdrawn';
+    throw cause;
+  }
+}
+
+/** #110: checks a visitor's answer to one of today's questions; nothing is stored. */
+export const checkDailyAnswer = (day: string, questionId: string, answer: PlayerAnswer) => (
+  withdrawnOn404(apiRequest<AnswerCheck>('/api/daily/check', { method: 'POST', body: { day, questionId, answer } }))
+);
+
+/** #110: records a member's final answer to one of today's questions and checks it. */
+export const answerDaily = (day: string, questionId: string, answer: PlayerAnswer) => (
+  withdrawnOn404(apiRequest<{ check: AnswerCheck; attempt: DailyAttempt; streak: DailyStreak }>('/api/member/daily/answers', { method: 'POST', body: { day, questionId, answer } }))
+);
 
 export const getQuiz = (categoryId: string, length: QuizLength) => (
   apiRequest<PublicQuiz>(`/api/categories/${encodeURIComponent(categoryId)}/quiz?length=${length}`)

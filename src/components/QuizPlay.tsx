@@ -105,7 +105,8 @@ const answerClass: Record<ChoiceState, string> = {
  * answer tries again.
  */
 export function QuestionView({ category, session, reportable = false, onChoose, onType, onMove, onMatch, onLock, onNext }: {
-  category: PublicCategory;
+  /** The question's category: a quiz's, or each Daily Challenge question's own (#110). */
+  category: Pick<PublicCategory, 'shortName'>;
   session: QuizSession;
   /** A signed-in member can report a problem with the question (#46). */
   reportable?: boolean;
@@ -338,7 +339,7 @@ export function QuestionView({ category, session, reportable = false, onChoose, 
 }
 
 /** The score as a ring (an SVG arc, no inline styles under the CSP), with the score in words for screen readers. */
-function ScoreRing({ score, total, percent }: { score: number; total: number; percent: number }) {
+export function ScoreRing({ score, total, percent }: { score: number; total: number; percent: number }) {
   const { t, number, percent: formatPercent } = useI18n();
   const radius = 52;
   const circumference = 2 * Math.PI * radius;
@@ -369,7 +370,7 @@ function ScoreRing({ score, total, percent }: { score: number; total: number; pe
  * words (A11Y-1). Closed until opened; a native disclosure, so the keyboard
  * and screen readers work without extra code.
  */
-function AnswerReview({ session, reportable }: { session: QuizSession; reportable: boolean }) {
+export function AnswerReview({ session, reportable }: { session: QuizSession; reportable: boolean }) {
   const { t, number } = useI18n();
   const choiceText = useChoiceText();
   const numberText = useNumberText();
@@ -422,11 +423,17 @@ function AnswerReview({ session, reportable }: { session: QuizSession; reportabl
  */
 function ShareResult({ category, score, total, percent, rank }: { category: PublicCategory; score: number; total: number; percent: number; rank: string }) {
   const { t, tag } = useI18n();
+  return <ShareButton summary={() => shareSummary({ template: t.quiz.shareText, category, score, total, percent, rank, origin: window.location.origin }, { tag })} />;
+}
+
+/** The Share result button with its fallbacks; `summary` builds the text when it is pressed. Shared with the Daily Challenge (#110). */
+export function ShareButton({ summary: build }: { summary(): { text: string; url: string; combined: string } }) {
+  const { t } = useI18n();
   const [status, setStatus] = useState('');
   const [manual, setManual] = useState<string | null>(null);
 
   async function share() {
-    const summary = shareSummary({ template: t.quiz.shareText, category, score, total, percent, rank, origin: window.location.origin }, { tag });
+    const summary = build();
     setStatus('');
     if (typeof navigator.share === 'function') {
       try {

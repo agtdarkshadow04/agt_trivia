@@ -7,10 +7,11 @@
  * category management (#20); `?page=scores` is a member's score history (#21).
  * `?page=ranked` is Ranked mode and `?page=board` its public board (#66).
  * `/` itself is the home page, and `?page=play` the category list (#109).
+ * `?page=daily` is the Daily Challenge (#110).
  */
 
 /** The pages besides the game itself. */
-export const pages = ['play', 'login', 'questions', 'review', 'categories', 'scores', 'ranked', 'board'] as const;
+export const pages = ['play', 'login', 'questions', 'review', 'categories', 'scores', 'ranked', 'board', 'daily'] as const;
 export type Page = typeof pages[number];
 
 /** The `page` parameter, or null for the home page (an unknown page is the home page too). */

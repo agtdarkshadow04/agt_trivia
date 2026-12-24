@@ -3,12 +3,13 @@ import { fieldError } from '../lib/errors';
 import { errorsOf, quizLengthsError } from '../lib/validation';
 import { formatTranslation } from '../translations';
 import { formErrors, noFormErrors, TextField } from '../components/Field';
-import { listRankedCategories, listSettings, saveRankedCategories, updateSettings, type IamStatus, type RankedCategory, type SettingState, type SettingValue } from './api';
+import { listDailyCategories, listRankedCategories, listSettings, saveDailyCategories, saveRankedCategories, updateSettings, type IamStatus, type SettingState, type SettingValue } from './api';
 import { useAdminI18n } from './context';
 import type { AdminTranslations } from './i18n';
 
 type Key = 'site.title' | 'site.supportUrl' | 'quiz.shortLength' | 'quiz.longLength'
   | 'ranked.enabled' | 'ranked.questionsPerRun' | 'ranked.secondsPerQuestion' | 'ranked.ratingRuns' | 'ranked.cooldownDays' | 'ranked.boardSize'
+  | 'daily.enabled' | 'daily.questionCount'
   | 'uploads.maxImageBytes' | 'backup.maxZipBytes' | 'backup.maxUncompressedBytes' | 'backup.maxEntries' | 'iam.enabled'
   | 'logs.serverRetentionDays' | 'logs.serverMaxEntries' | 'logs.auditRetentionDays' | 'logs.auditMaxEntries';
 
@@ -24,6 +25,7 @@ const groups: { title: (a: AdminTranslations) => string; help?: (a: AdminTransla
       { key: 'ranked.ratingRuns', type: 'number' }, { key: 'ranked.cooldownDays', type: 'number' }, { key: 'ranked.boardSize', type: 'number' },
     ],
   },
+  { title: (a) => a.settings.daily, help: (a) => a.settings.dailyHelp, keys: [{ key: 'daily.enabled', type: 'checkbox' }, { key: 'daily.questionCount', type: 'number' }] },
   { title: (a) => a.settings.uploads, keys: [{ key: 'uploads.maxImageBytes', type: 'number' }] },
   {
     title: (a) => a.settings.backupLimits,
@@ -51,6 +53,8 @@ const labels = (a: AdminTranslations): Record<Key, string> => ({
   'ranked.ratingRuns': a.settings.rankedRatingRuns,
   'ranked.cooldownDays': a.settings.rankedCooldownDays,
   'ranked.boardSize': a.settings.rankedBoardSize,
+  'daily.enabled': a.settings.dailyEnabled,
+  'daily.questionCount': a.settings.dailyQuestionCount,
   'uploads.maxImageBytes': a.settings.maxImageBytes,
   'backup.maxZipBytes': a.settings.maxZipBytes,
   'backup.maxUncompressedBytes': a.settings.maxUncompressedBytes,
@@ -71,37 +75,50 @@ function sourceText(state: SettingState, a: AdminTranslations) {
   return formatTranslation(template, { key: state.key });
 }
 
+/** A category in a checklist: whether a mode draws from it. */
+interface ChecklistCategory {
+  id: string;
+  name: string;
+  questionCount: number;
+  included: boolean;
+}
+
 /**
- * Which categories ranked runs draw from (#66): every category, ticked unless
- * the Admin left it out. Saving sends only the categories that changed.
+ * Which categories a mode draws from: ranked runs (#66) or the Daily
+ * Challenge (#110). Every category, ticked unless the Admin left it out.
+ * Saving sends only the categories that changed.
  */
-function RankedCategories() {
+function CategoryChecklist({ load, save, strings }: {
+  load(): Promise<ChecklistCategory[]>;
+  save(changes: { id: string; included: boolean }[]): Promise<ChecklistCategory[]>;
+  strings: { title: string; help: string; save: string; saved: string };
+}) {
   const { t, a } = useAdminI18n();
   const id = useId();
-  const [categories, setCategories] = useState<RankedCategory[] | null>(null);
+  const [categories, setCategories] = useState<ChecklistCategory[] | null>(null);
   const [draft, setDraft] = useState<Record<string, boolean>>({});
   const [error, setError] = useState('');
   const [saved, setSaved] = useState(false);
   const [busy, setBusy] = useState(false);
 
-  const show = useCallback((next: RankedCategory[]) => {
+  const show = useCallback((next: ChecklistCategory[]) => {
     setCategories(next);
-    setDraft(Object.fromEntries(next.map((category) => [category.id, category.ranked])));
+    setDraft(Object.fromEntries(next.map((category) => [category.id, category.included])));
   }, []);
   useEffect(() => {
-    listRankedCategories().then(show, (cause: unknown) => setError(formErrors(cause, t).form ?? ''));
-  }, [show, t]);
+    load().then(show, (cause: unknown) => setError(formErrors(cause, t).form ?? ''));
+  }, [load, show, t]);
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!categories) return;
     setSaved(false);
     setError('');
-    const changed = categories.filter((category) => draft[category.id] !== category.ranked).map((category) => ({ id: category.id, ranked: draft[category.id] }));
+    const changed = categories.filter((category) => draft[category.id] !== category.included).map((category) => ({ id: category.id, included: draft[category.id] }));
     if (!changed.length) return;
     setBusy(true);
     try {
-      show((await saveRankedCategories(changed)).categories);
+      show(await save(changed));
       setSaved(true);
     } catch (cause) {
       setError(formErrors(cause, t).form ?? '');
@@ -111,21 +128,21 @@ function RankedCategories() {
   }
 
   return (
-    <form className="stack-form ranked-categories" noValidate aria-labelledby={`${id}-title`} onSubmit={(event) => void submit(event)}>
+    <form className="stack-form category-checklist" noValidate aria-labelledby={`${id}-title`} onSubmit={(event) => void submit(event)}>
       <fieldset className="settings-group">
-        <legend id={`${id}-title`}>{a.settings.rankedCategories}</legend>
-        <p className="field-help">{a.settings.rankedCategoriesHelp}</p>
+        <legend id={`${id}-title`}>{strings.title}</legend>
+        <p className="field-help">{strings.help}</p>
         {error && <p className="error-note" role="alert">{error}</p>}
         <div role="status" aria-live="polite">
           {!categories && !error && <p>{a.settings.rankedCategoriesLoading}</p>}
-          {saved && <p className="success-note">{a.settings.rankedCategoriesSaved}</p>}
+          {saved && <p className="success-note">{strings.saved}</p>}
         </div>
         {categories?.length === 0 && <p className="field-help">{a.settings.rankedCategoriesNone}</p>}
         {categories?.map((category) => (
           <label key={category.id} className="check-field">
             <input
               type="checkbox"
-              checked={draft[category.id] ?? category.ranked}
+              checked={draft[category.id] ?? category.included}
               onChange={(event) => setDraft((current) => ({ ...current, [category.id]: event.target.checked }))}
             />
             {formatTranslation(a.settings.rankedCategoryCount, { name: category.name, count: category.questionCount })}
@@ -134,12 +151,19 @@ function RankedCategories() {
       </fieldset>
       {categories && categories.length > 0 && (
         <div className="form-actions">
-          <button className="button button-primary" type="submit" disabled={busy}>{a.settings.rankedCategoriesSave}</button>
+          <button className="button button-primary" type="submit" disabled={busy}>{strings.save}</button>
         </div>
       )}
     </form>
   );
 }
+
+const loadRanked = async () => (await listRankedCategories()).map(({ ranked, ...category }) => ({ ...category, included: ranked }));
+const saveRanked = async (changes: { id: string; included: boolean }[]) => (await saveRankedCategories(changes.map(({ id, included }) => ({ id, ranked: included })))).categories
+  .map(({ ranked, ...category }) => ({ ...category, included: ranked }));
+const loadDaily = async () => (await listDailyCategories()).map(({ daily, ...category }) => ({ ...category, included: daily }));
+const saveDaily = async (changes: { id: string; included: boolean }[]) => (await saveDailyCategories(changes.map(({ id, included }) => ({ id, daily: included })))).categories
+  .map(({ daily, ...category }) => ({ ...category, included: daily }));
 
 /** UI-8 Settings (CFG-6, CFG-9): the dashboard-editable settings; config.yaml always wins. */
 export function SettingsPanel() {
@@ -278,7 +302,16 @@ export function SettingsPanel() {
           </div>
         </form>
       )}
-      <RankedCategories />
+      <CategoryChecklist
+        load={loadRanked}
+        save={saveRanked}
+        strings={{ title: a.settings.rankedCategories, help: a.settings.rankedCategoriesHelp, save: a.settings.rankedCategoriesSave, saved: a.settings.rankedCategoriesSaved }}
+      />
+      <CategoryChecklist
+        load={loadDaily}
+        save={saveDaily}
+        strings={{ title: a.settings.dailyCategories, help: a.settings.dailyCategoriesHelp, save: a.settings.dailyCategoriesSave, saved: a.settings.dailyCategoriesSaved }}
+      />
     </section>
   );
 }
