@@ -63,6 +63,8 @@ export interface RankedQuestionView {
   unit: string;
   /** More than one answer is correct: players choose every correct one. */
   multi: boolean;
+  /** #108: the question's image and its alt text, or null. */
+  image: { imageId: string; alt: string } | null;
   servedAt: string;
   /** This question's time limit in milliseconds: the run's base seconds times its type's factor (#105). */
   limitMs: number;
@@ -336,7 +338,7 @@ export class RankedService {
       const limitMs = answer.status === 'pending' ? questionLimitMs(question.type, run.secondsPerQuestion) : limitOf(run, answer);
       if (answer.status === 'pending') repo.markServed(this.db, run.id, answer.position, limitMs, now);
       const servedAt = answer.servedAt ?? now.toISOString();
-      const { type, prompt, choices, matches, unit, multiAnswer } = playableQuestion(question, this.random);
+      const { type, prompt, choices, matches, unit, multiAnswer, image } = playableQuestion(question, this.random);
       return {
         run: this.view(repo.getRun(this.db, run.id)!, settings['ranked.ratingRuns']),
         question: {
@@ -347,6 +349,7 @@ export class RankedService {
           matches,
           unit,
           multi: multiAnswer,
+          image,
           servedAt,
           limitMs,
           deadline: new Date(Date.parse(servedAt) + limitMs).toISOString(),

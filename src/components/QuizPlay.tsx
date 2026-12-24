@@ -4,6 +4,7 @@ import { availableLengths } from '../lib/quiz';
 import { answerOf, choiceState, currentQuestion, isChoiceType, isMultiAnswer, itemPlacement, lastAnswer, pairPlacement, quizResult, reviewAnswers, SHORTCUT_COUNT, shortcutIndex, shortcutKeys, type ChoiceState, type QuizSession } from '../lib/quizSession';
 import { shareSummary } from '../lib/share';
 import { formatTranslation } from '../translations';
+import { QuestionImageView } from './QuestionImage';
 import { BlankedPrompt, countedAs, isTextType, MatchAnswer, OrderAnswer, pairsText, QuestionPrompt, TypedAnswer, useAcceptedText, useChoiceText, useNumberText, useNumericKeyText } from './AnswerParts';
 import { PersonalBest } from './CategoryList';
 import { Explanation } from './Explanation';
@@ -232,6 +233,7 @@ export function QuestionView({ category, session, reportable = false, onChoose, 
         headingRef={heading}
         blank={{ value: session.typed, disabled: session.locked || checking, formId: `${id}-form`, describedBy: `${id}-hint`, onChange: onType }}
       />
+      <QuestionImageView image={question.image} />
       <form id={`${id}-form`} onSubmit={submit} noValidate>
         <TypedAnswer type={question.type} value={session.typed} unit={question.unit} disabled={session.locked || checking} onChange={onType} />
         {ordering && (
@@ -381,6 +383,7 @@ function AnswerReview({ session, reportable }: { session: QuizSession; reportabl
           <li key={item.questionId} className="review-item">
             <p className="review-item-meta">{formatTranslation(t.quiz.progress, { number: number(index + 1), total: number(items.length) })}</p>
             <p className="review-item-prompt" lang="en">{item.type === 'fill_blank' ? <BlankedPrompt prompt={item.prompt} /> : item.prompt}</p>
+            <QuestionImageView image={item.image} small />
             <span className={`answer-state ${item.outcome === 'correct' ? 'answer-state-correct' : 'answer-state-wrong'}`}>
               {item.outcome === 'correct' ? <CheckCircleIcon /> : <XCircleIcon />}
               {item.outcome === 'correct' ? t.quiz.stateCorrectChosen : item.outcome === 'wrong' ? t.quiz.stateWrongChosen : t.quiz.stateWithdrawn}

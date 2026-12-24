@@ -49,6 +49,7 @@ describe('ranked runs over HTTP (#66)', () => {
   let questions: Question[];
   let player: string;
   const byPrompt = new Map<string, Question>();
+  const rankedImageId = '33333333-3333-4333-8333-333333333333';
 
   before(async () => {
     app = buildApp(context);
@@ -57,6 +58,10 @@ describe('ranked runs over HTTP (#66)', () => {
     for (const question of questions) byPrompt.set(question.prompt, question);
     // #106: explanations are never part of a ranked run.
     context.db.connection.prepare("UPDATE questions SET explanation = 'Explained in practice only', source_url = 'https://example.org/practice'").run();
+    // #108: a question's image is shown in a run as in practice.
+    context.db.connection.prepare(`INSERT INTO images (id, file_name, mime_type, size_bytes, sha256, created_at, updated_at)
+      VALUES (?, ?, 'image/png', 1, ?, '2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z')`).run(rankedImageId, `${rankedImageId}.png`, '0'.repeat(64));
+    context.db.connection.prepare("UPDATE questions SET image_id = ?, image_alt = 'A ringed planet' WHERE id = ?").run(rankedImageId, questions[0].id);
     await createMember(context, 'r.player', 'Player');
     await createMember(context, 'r.other', 'Player');
     player = await memberCookie(context, 'r.player');
@@ -94,6 +99,7 @@ describe('ranked runs over HTTP (#66)', () => {
       const { question } = step.json();
       assert.equal(question.position, position);
       assert.equal(question.multi, false);
+      assert.deepEqual(question.image, question.prompt === questions[0].prompt ? { imageId: rankedImageId, alt: 'A ringed planet' } : null);
       assert.deepEqual(Object.keys(question.choices[0]).sort(), ['id', 'text']);
       assert.equal(Date.parse(question.deadline) - Date.parse(question.servedAt), 20_000);
       assert.ok(question.remainingMs > 19_000 && question.remainingMs <= 20_000);

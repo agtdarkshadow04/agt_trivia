@@ -19,6 +19,7 @@ import reportAnswersMigration from './migrations/0015_report_answers.sql';
 import rankedAnswerLimitsMigration from './migrations/0016_ranked_answer_limits.sql';
 import questionExplanationsMigration from './migrations/0017_question_explanations.sql';
 import imagesMigration from './migrations/0018_images.sql';
+import questionImagesMigration from './migrations/0019_question_images.sql';
 
 /**
  * The SQLite database (DATA-1, DATA-5): one file in `storage.dataDir`, opened
@@ -58,6 +59,7 @@ export const MIGRATIONS: readonly Migration[] = [
   { version: 16, name: '0016_ranked_answer_limits', sql: rankedAnswerLimitsMigration },
   { version: 17, name: '0017_question_explanations', sql: questionExplanationsMigration },
   { version: 18, name: '0018_images', sql: imagesMigration },
+  { version: 19, name: '0019_question_images', sql: questionImagesMigration },
 ];
 
 /** The schema version this build creates and supports. */

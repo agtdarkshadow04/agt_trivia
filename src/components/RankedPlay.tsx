@@ -5,6 +5,7 @@ import { answerRankedQuestion, getMyRanked, nextRankedQuestion, startRankedRun }
 import { questionLimitMs, RANKED_SCORING, secondsLeft } from '../lib/ranked';
 import { isChoiceType, matchInPairs, moveInList, pairsAnswer, SHORTCUT_COUNT, shortcutIndex, shortcutKeys, typedAnswer } from '../lib/quizSession';
 import type { PlayerAnswer } from '../lib/questionTypes';
+import { QuestionImageView } from './QuestionImage';
 import { isTextType, MatchAnswer, OrderAnswer, QuestionPrompt, TypedAnswer, useChoiceText } from './AnswerParts';
 import { formatTranslation } from '../translations';
 import { useI18n } from './I18n';
@@ -181,6 +182,7 @@ function RankedQuestionView({ run, question, receivedAt, onAnswer, onTimeout }: 
         headingRef={heading}
         blank={{ value: typed, disabled: sending, formId: `${id}-form`, describedBy: `${id}-hint`, onChange: setTyped }}
       />
+      <QuestionImageView image={question.image} />
       <form id={`${id}-form`} onSubmit={onSubmit} noValidate>
         <TypedAnswer type={question.type} value={typed} unit={question.unit} disabled={sending} onChange={setTyped} />
         {ordering && <OrderAnswer

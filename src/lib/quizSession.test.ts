@@ -5,11 +5,11 @@ import { isCorrectSelection } from './quiz.js';
 import { answerOf, choiceState, choose, currentQuestion, isChoiceType, itemPlacement, lastAnswer, matchInPairs, matchItem, moveInList, moveItem, pairPlacement, pairsAnswer, isFinished, isInProgress, isMultiAnswer, lockAnswer, nextQuestion, quizResult, reviewAnswers, shortcutIndex, shortcutKeys, startSession, typeAnswer, typedAnswer, type QuizSession } from './quizSession.js';
 
 const single: PublicQuestion = {
-  id: 'q1', type: 'choice', prompt: 'Largest planet?', authorCredit: null, matches: [], unit: '',
+  id: 'q1', type: 'choice', prompt: 'Largest planet?', image: null, authorCredit: null, matches: [], unit: '',
   choices: [{ id: 'a', text: 'Jupiter' }, { id: 'b', text: 'Mars' }], multiAnswer: false,
 };
 const multi: PublicQuestion = {
-  id: 'q2', type: 'choice', prompt: 'Gas giants?', authorCredit: 'Traveller', matches: [], unit: '',
+  id: 'q2', type: 'choice', prompt: 'Gas giants?', image: null, authorCredit: 'Traveller', matches: [], unit: '',
   choices: [{ id: 'c', text: 'Jupiter' }, { id: 'd', text: 'Mars' }, { id: 'e', text: 'Saturn' }], multiAnswer: true,
 };
 
@@ -34,7 +34,7 @@ function lock(session: QuizSession) {
   return currentQuestion(session) && answer ? lockAnswer(session, answer, checkOf(session)) : session;
 }
 /** The review fields of a choice question (#101). */
-const choiceReview = { type: 'choice', number: null, correctNumber: null, unit: '', text: null, accepted: [], order: [], correctOrder: [], pairs: [], correctPairs: [], explanation: '', sourceUrl: '' };
+const choiceReview = { type: 'choice', number: null, correctNumber: null, unit: '', text: null, accepted: [], order: [], correctOrder: [], pairs: [], correctPairs: [], explanation: '', sourceUrl: '', image: null };
 const outcome = (session: QuizSession) => lastAnswer(session)?.outcome;
 
 describe('answer shortcuts (#68)', () => {
@@ -173,6 +173,12 @@ describe('the end-of-quiz review (#44)', () => {
     const [item] = reviewAnswers(lock(choose(fresh, 'c')));
     assert.deepEqual(item, { ...choiceReview, questionId: 'q2', prompt: 'Gas giants?', chosen: ['Jupiter'], correct: ['Jupiter', 'Saturn'], outcome: 'wrong' });
   });
+
+  it('keeps the question\'s image for the review (#108)', () => {
+    const image = { imageId: '33333333-3333-4333-8333-333333333333', alt: 'A ringed planet' };
+    const [item] = reviewAnswers(lock(choose(startSession([{ ...single, image }]), 'a')));
+    assert.deepEqual(item.image, image);
+  });
 });
 
 describe('answers checked on the server (#98)', () => {
@@ -214,10 +220,10 @@ describe('answers checked on the server (#98)', () => {
 
 describe('True/False and Numeric questions (#101)', () => {
   const trueFalse: PublicQuestion = {
-    id: 'tf', type: 'true_false', prompt: 'Atlas is a star?', authorCredit: null, matches: [], unit: '',
+    id: 'tf', type: 'true_false', prompt: 'Atlas is a star?', image: null, authorCredit: null, matches: [], unit: '',
     choices: [{ id: 't', text: 'True' }, { id: 'f', text: 'False' }], multiAnswer: false,
   };
-  const numeric: PublicQuestion = { id: 'num', type: 'numeric', prompt: 'Gravity?', authorCredit: null, matches: [], unit: 'm/s²', choices: [], multiAnswer: false };
+  const numeric: PublicQuestion = { id: 'num', type: 'numeric', prompt: 'Gravity?', image: null, authorCredit: null, matches: [], unit: 'm/s²', choices: [], multiAnswer: false };
 
   it('answers True/False by choosing one, like a single-answer question', () => {
     let session = choose(choose(startSession([trueFalse]), 't'), 'f');
@@ -244,15 +250,15 @@ describe('True/False and Numeric questions (#101)', () => {
     assert.equal(typeAnswer(session, '11').typed, '10', 'a locked answer stays');
     assert.equal(outcome(session), 'wrong');
     assert.deepEqual(reviewAnswers(session)[0], {
-      questionId: 'num', type: 'numeric', prompt: 'Gravity?', chosen: [], correct: [], number: 10, correctNumber: { answer: 9.8, tolerance: 0.1 }, unit: 'm/s²', text: null, accepted: [], order: [], correctOrder: [], pairs: [], correctPairs: [], outcome: 'wrong', explanation: '', sourceUrl: '',
+      questionId: 'num', type: 'numeric', prompt: 'Gravity?', chosen: [], correct: [], number: 10, correctNumber: { answer: 9.8, tolerance: 0.1 }, unit: 'm/s²', text: null, accepted: [], order: [], correctOrder: [], pairs: [], correctPairs: [], outcome: 'wrong', explanation: '', sourceUrl: '', image: null,
     });
     assert.equal(nextQuestion(session).typed, '');
   });
 });
 
 describe('Short answer and Fill in the blank questions (#102)', () => {
-  const short: PublicQuestion = { id: 'sa', type: 'short_answer', prompt: 'Which station?', authorCredit: null, matches: [], unit: '', choices: [], multiAnswer: false };
-  const blank: PublicQuestion = { id: 'fb', type: 'fill_blank', prompt: 'The ___ guides.', authorCredit: null, matches: [], unit: '', choices: [], multiAnswer: false };
+  const short: PublicQuestion = { id: 'sa', type: 'short_answer', prompt: 'Which station?', image: null, authorCredit: null, matches: [], unit: '', choices: [], multiAnswer: false };
+  const blank: PublicQuestion = { id: 'fb', type: 'fill_blank', prompt: 'The ___ guides.', image: null, authorCredit: null, matches: [], unit: '', choices: [], multiAnswer: false };
 
   it('takes a typed text, trimmed, and nothing while it is empty', () => {
     for (const question of [short, blank]) {
@@ -271,14 +277,14 @@ describe('Short answer and Fill in the blank questions (#102)', () => {
     session = lockAnswer(session, { text: 'Atlantis' }, { ...noKey, questionId: 'fb', correct: false, correctChoiceIds: [], acceptedAnswers: ['Atlas', 'The Atlas'] });
     assert.deepEqual(reviewAnswers(session)[0], {
       questionId: 'fb', type: 'fill_blank', prompt: 'The ___ guides.', chosen: [], correct: [], number: null, correctNumber: null, unit: '',
-      text: 'Atlantis', accepted: ['Atlas', 'The Atlas'], order: [], correctOrder: [], pairs: [], correctPairs: [], outcome: 'wrong', explanation: '', sourceUrl: '',
+      text: 'Atlantis', accepted: ['Atlas', 'The Atlas'], order: [], correctOrder: [], pairs: [], correctPairs: [], outcome: 'wrong', explanation: '', sourceUrl: '', image: null,
     });
   });
 });
 
 describe('Ordering questions (#103)', () => {
   const ordering: PublicQuestion = {
-    id: 'ord', type: 'ordering', prompt: 'Oldest first?', authorCredit: null, matches: [], unit: '', multiAnswer: false,
+    id: 'ord', type: 'ordering', prompt: 'Oldest first?', image: null, authorCredit: null, matches: [], unit: '', multiAnswer: false,
     choices: [{ id: 'c', text: 'Third' }, { id: 'a', text: 'First' }, { id: 'b', text: 'Second' }],
   };
   const key = { ...noKey, questionId: 'ord', correctChoiceIds: [], correctOrder: ['a', 'b', 'c'] };
@@ -313,7 +319,7 @@ describe('Ordering questions (#103)', () => {
     assert.equal(outcome(session), 'wrong');
     assert.deepEqual(reviewAnswers(session)[0], {
       questionId: 'ord', type: 'ordering', prompt: 'Oldest first?', chosen: [], correct: [], number: null, correctNumber: null, unit: '',
-      text: null, accepted: [], order: ['First', 'Third', 'Second'], correctOrder: ['First', 'Second', 'Third'], pairs: [], correctPairs: [], outcome: 'wrong', explanation: '', sourceUrl: '',
+      text: null, accepted: [], order: ['First', 'Third', 'Second'], correctOrder: ['First', 'Second', 'Third'], pairs: [], correctPairs: [], outcome: 'wrong', explanation: '', sourceUrl: '', image: null,
     });
   });
 
@@ -324,7 +330,7 @@ describe('Ordering questions (#103)', () => {
 
 describe('Matching questions (#104)', () => {
   const matching: PublicQuestion = {
-    id: 'mat', type: 'matching', prompt: 'Which race?', authorCredit: null, unit: '', multiAnswer: false,
+    id: 'mat', type: 'matching', prompt: 'Which race?', image: null, authorCredit: null, unit: '', multiAnswer: false,
     choices: [{ id: 'l1', text: 'Gek' }, { id: 'l2', text: 'Korvax' }, { id: 'l3', text: 'Vy’keen' }],
     matches: [{ id: 'r3', text: 'Warriors' }, { id: 'r1', text: 'Traders' }, { id: 'r2', text: 'Scholars' }],
   };
@@ -367,7 +373,7 @@ describe('Matching questions (#104)', () => {
       text: null, accepted: [], order: [], correctOrder: [],
       pairs: [{ left: 'Gek', right: 'Scholars' }, { left: 'Korvax', right: 'Traders' }, { left: 'Vy’keen', right: 'Warriors' }],
       correctPairs: [{ left: 'Gek', right: 'Traders' }, { left: 'Korvax', right: 'Scholars' }, { left: 'Vy’keen', right: 'Warriors' }],
-      outcome: 'wrong', explanation: '', sourceUrl: '',
+      outcome: 'wrong', explanation: '', sourceUrl: '', image: null,
     });
   });
 });

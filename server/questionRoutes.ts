@@ -1,7 +1,14 @@
+import { Type } from '@sinclair/typebox';
 import type { FastifyRequest } from 'fastify';
-import type { QuestionBody } from '../src/lib/api.js';
+import { isUuidV4, type QuestionBody } from '../src/lib/api.js';
+import { canAuthor, canReadQuestion } from '../src/lib/questionRules.js';
 import type { QuestionStatus } from '../src/lib/validation.js';
+import { setting } from './context.js';
 import { HttpError } from './http.js';
+import { integerField, readImageUpload, type ImageUpload } from './images.js';
+import { sendImage } from './quizRoutes.js';
+import { getImage, imageQuestion, publicImage } from './repository/images.js';
+import { readSettings } from './repository/settings.js';
 import { QuestionService } from './questions.js';
 import type { RouteDefinition } from './routes.js';
 import * as S from './schemas.js';
@@ -157,4 +164,70 @@ export const questionRoutes: readonly RouteDefinition[] = [
     },
   },
   statusRoute('unpublish', 'unpublishQuestion', 'Take an approved question out of the public quiz, back to a draft.', 'Moderators only.'),
+  {
+    method: 'PUT',
+    url: '/api/member/questions/:id/image',
+    auth: 'member',
+    writesData: true,
+    multipart: S.QuestionImageUploadDocument,
+    rateLimit: 'imageUploads',
+    operationId: 'setQuestionImage',
+    tag: 'questions',
+    summary: "Set or replace a question's image, or change its alt text.",
+    description: 'Whoever may change the question (#108). The image is checked by its contents (SEC-9: PNG, JPEG, WebP or GIF, never SVG; `415 image_rejected`, `413 file_too_large`); a replaced image is deleted. A rejected question becomes a draft again.',
+    schema: { params: S.QuestionIdParams, response: { 200: S.MemberQuestion } },
+    // The upload is read and checked before the data write, so a slow client never holds the write lock (BAK-8).
+    prepare: (context, request) => {
+      if (!canAuthor(request.member!.role)) throw new HttpError(403, 'forbidden', 'Your role does not allow this.');
+      const maxBytes = setting(context.config, readSettings(context.db), 'uploads.maxImageBytes').value;
+      return readImageUpload(request, maxBytes, ['version', 'alt']);
+    },
+    handler: (context, request) => {
+      const upload = request.prepared as ImageUpload;
+      const version = integerField(upload.fields, 'version');
+      const { question, changed, image } = service(context, request).setImage(idOf(request), version, upload.image, upload.fields.alt ?? '');
+      // LOG-14: the image's ID, type and size, never its alt text.
+      request.audit = {
+        targetType: 'question',
+        targetId: question.id,
+        details: { changed, status: question.status, ...(image ? { image: image.id, mimeType: image.mimeType, sizeBytes: image.sizeBytes } : {}) },
+      };
+      return question;
+    },
+  },
+  {
+    method: 'DELETE',
+    url: '/api/member/questions/:id/image',
+    auth: 'member',
+    writesData: true,
+    operationId: 'removeQuestionImage',
+    tag: 'questions',
+    summary: "Remove a question's image.",
+    description: 'Whoever may change the question (#108). The image and its file are deleted.',
+    schema: { params: S.QuestionIdParams, querystring: S.QuestionDeleteQuery, response: { 200: S.MemberQuestion } },
+    handler: (context, request) => {
+      const version = Number((request.query as { version: string }).version);
+      const { question, changed } = service(context, request).removeImage(idOf(request), version);
+      request.audit = { targetType: 'question', targetId: question.id, details: { changed, status: question.status } };
+      return question;
+    },
+  },
+  {
+    method: 'GET',
+    url: '/api/member/images/:id',
+    auth: 'member',
+    writesData: false,
+    operationId: 'getMemberImage',
+    tag: 'questions',
+    summary: 'Return an uploaded image the member may see, such as the image of a question that is not approved yet.',
+    description: 'Any image `getImage` serves, and the image of a question the member may read: their own, or any for Moderators (SEC-9, #108). Others answer 404. Served as `getImage` serves it.',
+    schema: { params: S.ImageIdParams, response: { 200: S.ImageFile, 304: Type.Null({ description: 'Not modified.' }) } },
+    handler: (context, request, reply) => {
+      const raw = (request.params as { id: string }).id;
+      const id = isUuidV4(raw) ? raw.toLowerCase() : null;
+      const question = id ? imageQuestion(context.db, id) : null;
+      const readable = question !== null && canReadQuestion(request.member!, question);
+      return sendImage(context, request, reply, id ? publicImage(context.db, id) ?? (readable ? getImage(context.db, id) : null) : null);
+    },
+  },
 ];

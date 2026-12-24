@@ -105,6 +105,14 @@ export const CategoryCoverSchema = Type.Union([
   Type.Null(),
 ], { description: 'The cover image and its alt text, or null (#107).' });
 
+export const QuestionImageSchema = Type.Union([
+  object({
+    imageId: Type.String({ format: 'uuid', description: 'Served by `GET /api/images/{id}` once the question is approved, and to those who may read the question by `GET /api/member/images/{id}` (SEC-9).' }),
+    alt: Type.String({ description: 'The alt text: 1 to 300 characters.' }),
+  }, 'The question\'s image (#108).'),
+  Type.Null(),
+], { description: 'The question\'s image and its alt text, or null (#108).' });
+
 export const PublicCategory = object({
   id: Type.String({ format: 'uuid' }),
   shortName: Type.String({ description: 'Letters, digits and `-`; the `?category=` link of the player UI.' }),
@@ -161,6 +169,7 @@ export const PublicQuestion = object({
   matches: Type.Array(ItemRef, { description: 'A Matching question\'s right-hand items, shuffled; empty otherwise.' }),
   unit: Type.String({ description: 'A Numeric question\'s unit; empty otherwise.' }),
   multiAnswer: Type.Boolean({ description: 'Whether more than one answer is correct: players pick every correct answer (checkboxes). Which ones only `checkQuizAnswer` says (#98).' }),
+  image: QuestionImageSchema,
   authorCredit: Type.Union([Type.String(), Type.Null()], { description: 'The "Submitted by" credit, or null.' }),
 }, 'An approved question as visitors see it (API-3): never its answer key (since 3.0.0, #98), its review note or the members who wrote or approved it.');
 
@@ -500,6 +509,7 @@ export const MemberQuestion = object({
   reviewNote: Type.String({ description: "A Moderator's reason for rejecting it; empty when there is none. Never public." }),
   explanation: Type.String({ description: '#106: Markdown as written, shown to players once their answer is checked; empty for none.' }),
   sourceUrl: Type.String({ description: '#106: an `http:` or `https:` link to the source; empty for none.' }),
+  image: QuestionImageSchema,
   createdBy: Type.Union([Type.String({ format: 'uuid' }), Type.Null()], { description: 'The member who wrote it; null when they were deleted or it was imported.' }),
   createdByName: Type.Union([Type.String(), Type.Null()], { description: "The author's display name, or null." }),
   approvedAt: Type.Union([Type.String({ format: 'date-time' }), Type.Null()]),
@@ -676,6 +686,20 @@ export const CoverUploadDocument = {
   },
 };
 
+/** The question image upload as the OpenAPI document shows it; the route reads the parts itself (#108). */
+export const QuestionImageUploadDocument = {
+  description: '`multipart/form-data`: the `version` and `alt` fields and, to set or replace the image, the `image` file.',
+  content: {
+    'multipart/form-data': {
+      schema: object({
+        version: Type.String({ pattern: '^[1-9][0-9]{0,8}$', description: 'The question version that was read; `409 conflict` when it has changed since.' }),
+        alt: Type.String({ description: 'The alt text: 1 to 300 characters after trimming. It describes the image without giving the answer away.' }),
+        image: Type.Optional(Type.String({ format: 'binary', description: 'A PNG, JPEG, WebP or GIF image (never SVG) of at most `uploads.maxImageBytes`. Without it, only the alt text of the current image changes.' })),
+      }),
+    },
+  },
+};
+
 export const ImageIdParams = object({ id: Type.String({ description: 'The image ID (a UUIDv4); anything else answers 404.' }) });
 
 export const ImageFile = {
@@ -801,6 +825,7 @@ export const RankedQuestion = object({
   matches: Type.Array(ItemRef, { description: 'A Matching question\'s right-hand items, shuffled; empty otherwise.' }),
   unit: Type.String({ description: 'A Numeric question\'s unit; empty otherwise.' }),
   multi: Type.Boolean({ description: 'More than one answer is correct.' }),
+  image: QuestionImageSchema,
   servedAt: Type.String({ format: 'date-time' }),
   limitMs: Type.Integer({ minimum: 1, description: 'This question\'s time limit in milliseconds (#105): `ranked.secondsPerQuestion` times its type\'s factor (1× for choice and True/False, 1.5× for Numeric, 2× for typed, Ordering and Matching answers).' }),
   deadline: Type.String({ format: 'date-time', description: 'The time limit, from the server\'s clock; answers up to 2 seconds later still count.' }),

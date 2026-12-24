@@ -92,6 +92,19 @@ export const replaceQuestion = (id: string, version: number, body: QuestionBody)
   apiRequest<QuestionResult>(`/api/member/questions/${encodeURIComponent(id)}`, { method: 'PUT', body: { ...body, version } })
 );
 
+/** Sets, replaces or re-describes a question's image (#108); the server checks the file's contents. */
+export function setQuestionImage(id: string, version: number, image: File | null, alt: string) {
+  const form = new FormData();
+  form.append('version', String(version));
+  form.append('alt', alt);
+  if (image) form.append('image', image);
+  return apiRequest<MemberQuestion>(`/api/member/questions/${encodeURIComponent(id)}/image`, { method: 'PUT', body: form });
+}
+
+export const removeQuestionImage = (id: string, version: number) => (
+  apiRequest<MemberQuestion>(`/api/member/questions/${encodeURIComponent(id)}/image?version=${version}`, { method: 'DELETE' })
+);
+
 export const deleteQuestion = (id: string, version: number) => (
   apiRequest<void>(`/api/member/questions/${encodeURIComponent(id)}?version=${version}`, { method: 'DELETE' })
 );

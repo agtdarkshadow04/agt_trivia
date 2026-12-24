@@ -46,6 +46,8 @@ export interface Question {
   explanation: string;
   /** #106: an `http:` or `https:` link; empty for none. */
   sourceUrl: string;
+  /** #108: the question's image and its alt text, or null. */
+  image: { imageId: string; alt: string } | null;
 }
 
 interface QuestionRow {
@@ -68,6 +70,8 @@ interface QuestionRow {
   numeric_unit: string | null;
   explanation: string;
   source_url: string;
+  image_id: string | null;
+  image_alt: string;
 }
 
 interface ChoiceRow {
@@ -112,6 +116,7 @@ function withChoices(db: Database, rows: QuestionRow[]): Question[] {
       : null,
     explanation: row.explanation,
     sourceUrl: row.source_url,
+    image: row.image_id ? { imageId: row.image_id, alt: row.image_alt } : null,
   }));
 }
 
@@ -329,6 +334,18 @@ export function changeQuestionStatus(db: Database, id: string, version: number, 
     updated_at = ?, modified_by = ? WHERE id = ? AND version = ? AND status = ?`)
     .run(change.status, change.approvedBy, change.approvedAt, change.reviewNote, now.toISOString(), memberId, id, version, from);
   return result.changes === 1;
+}
+
+/**
+ * Sets or clears a question's image and alt text (#108), and optionally its
+ * status, when its version is still `version`; returns false when it is not.
+ * The version goes up by one.
+ */
+export function setQuestionImage(db: Database, id: string, version: number, image: { imageId: string; alt: string } | null, status: QuestionStatus, memberId: string, now = new Date()) {
+  assertDataWrite();
+  return db.connection.prepare(`UPDATE questions SET image_id = ?, image_alt = ?, status = ?, version = version + 1, updated_at = ?, modified_by = ?
+    WHERE id = ? AND version = ?`)
+    .run(image?.imageId ?? null, image?.alt ?? '', status, now.toISOString(), memberId, id, version).changes === 1;
 }
 
 /** Deletes a question and its choices when its version is still `version`; returns false when it is not. */

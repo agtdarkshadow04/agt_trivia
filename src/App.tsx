@@ -220,7 +220,7 @@ export function App() {
     content = <LoadState message={t.common.loading} />;
   } else if ((page === 'questions' || page === 'review') && member) {
     content = data.status === 'ready'
-      ? <QuestionWorkshop mode={page} member={member} categories={data.categories} onChanged={() => { refreshCounts(); void reloadCategories(); }} />
+      ? <QuestionWorkshop mode={page} member={member} categories={data.categories} maxImageBytes={data.settings.maxImageBytes} onChanged={() => { refreshCounts(); void reloadCategories(); }} />
       : data.status === 'error' ? <LoadState message="" cause={data.cause} onRetry={() => void load()} /> : <LoadState message={t.common.loading} />;
   } else if (page === 'ranked' && member) {
     content = <RankedPage onActive={setRankedActive} onBoard={() => openPage('board')} />;

@@ -2,10 +2,12 @@ import type { MemberQuestion, MemberSession, QuestionBody, QuestionCounts } from
 import { isUuidV4, roleAtLeast } from '../src/lib/api.js';
 import { fieldError, type FieldError } from '../src/lib/errors.js';
 import { canAuthor, canChangeCredit, canReadQuestion, defaultCredit, questionPermission, statusAfterEdit, type QuestionAction } from '../src/lib/questionRules.js';
-import { errorsOf, normalizeQuestion, questionErrors, questionLimits, questionNotices, questionStatuses, reviewNoteError, sameText, type QuestionStatus } from '../src/lib/validation.js';
+import { errorsOf, imageAltError, normalizeQuestion, questionErrors, questionLimits, questionNotices, questionStatuses, reviewNoteError, sameText, type ImageType, type QuestionStatus } from '../src/lib/validation.js';
 import type { AppContext } from './context.js';
 import { HttpError } from './http.js';
+import { removeImageFile, uploadsDir, writeImageFile, type StoredImage } from './images.js';
 import { getCategory } from './repository/categories.js';
+import { deleteImage, getImage, insertImage } from './repository/images.js';
 import { openReportCount } from './repository/reports.js';
 import * as repo from './repository/questions.js';
 
@@ -88,6 +90,7 @@ export class QuestionService {
       reviewNote: question.reviewNote,
       explanation: question.explanation,
       sourceUrl: question.sourceUrl,
+      image: question.image,
       createdBy: question.createdBy,
       createdByName: question.createdBy ? names.get(question.createdBy) ?? null : null,
       approvedAt: question.approvedAt,
@@ -201,10 +204,68 @@ export class QuestionService {
     return { question: this.toMemberQuestion(question), notices, changed: changedFields(current, question) };
   }
 
+  /** Deletes a question, with its image (#108): the row in the same transaction, the file after the commit (BAK-8). */
   delete(id: string, version: number) {
     const question = this.actionable(id, version, 'delete');
-    if (!repo.deleteQuestion(this.db, question.id, version)) conflict();
+    const oldImage = question.image ? getImage(this.db, question.image.imageId) : null;
+    const deleted = this.db.transaction(() => {
+      if (!repo.deleteQuestion(this.db, question.id, version)) return false;
+      if (oldImage) deleteImage(this.db, oldImage.id);
+      return true;
+    });
+    if (!deleted) conflict();
+    if (oldImage) removeImageFile(uploadsDir(this.context), oldImage.fileName);
     return question;
+  }
+
+  /**
+   * Sets a question's image and alt text (#108), at its `version`, for whoever
+   * may edit it. A new image replaces the old one, which is deleted; without a
+   * new image, only the alt text changes (`image` `required` when there is
+   * none). Like any edit, a rejected question becomes a draft again. The new
+   * file is written first, then the database changes, then the old file goes
+   * (BAK-8).
+   */
+  setImage(id: string, version: number, image: { data: Buffer; mimeType: ImageType } | null, alt: string): QuestionChange<MemberQuestion> & { image: StoredImage | null } {
+    const current = this.actionable(id, version, 'edit');
+    const problems = [imageAltError(alt), image || current.image ? null : fieldError('image', 'required', 'Choose an image.')].filter((problem) => problem !== null);
+    if (problems.length) throw new HttpError(400, 'validation_failed', 'The image is not valid.', { fields: problems });
+    const trimmedAlt = alt.trim();
+    const dir = uploadsDir(this.context);
+    const stored = image ? writeImageFile(dir, image.data, image.mimeType) : null;
+    const oldImage = stored && current.image ? getImage(this.db, current.image.imageId) : null;
+    try {
+      const saved = this.db.transaction(() => {
+        if (stored) insertImage(this.db, stored, this.now());
+        const next = { imageId: stored?.id ?? current.image!.imageId, alt: trimmedAlt };
+        if (!repo.setQuestionImage(this.db, current.id, version, next, statusAfterEdit(current.status), this.member.id, this.now())) return false;
+        if (oldImage) deleteImage(this.db, oldImage.id);
+        return true;
+      });
+      if (!saved) conflict();
+    } catch (error) {
+      if (stored) removeImageFile(dir, stored.fileName);
+      throw error;
+    }
+    if (oldImage) removeImageFile(dir, oldImage.fileName);
+    const question = repo.getQuestion(this.db, current.id)!;
+    return { question: this.toMemberQuestion(question), changed: changedFields(current, question), image: stored };
+  }
+
+  /** Removes a question's image (#108), at its `version`; the image and its file are deleted. */
+  removeImage(id: string, version: number): QuestionChange<MemberQuestion> {
+    const current = this.actionable(id, version, 'edit');
+    if (!current.image) return { question: this.toMemberQuestion(current), changed: [] };
+    const oldImage = getImage(this.db, current.image.imageId);
+    const removed = this.db.transaction(() => {
+      if (!repo.setQuestionImage(this.db, current.id, version, null, statusAfterEdit(current.status), this.member.id, this.now())) return false;
+      if (oldImage) deleteImage(this.db, oldImage.id);
+      return true;
+    });
+    if (!removed) conflict();
+    if (oldImage) removeImageFile(uploadsDir(this.context), oldImage.fileName);
+    const question = repo.getQuestion(this.db, current.id)!;
+    return { question: this.toMemberQuestion(question), changed: changedFields(current, question) };
   }
 
   private changeStatus(id: string, version: number, action: Exclude<QuestionAction, 'edit' | 'delete'>, reviewNote?: string): QuestionChange<MemberQuestion> & { from: QuestionStatus } {
@@ -256,6 +317,9 @@ export function changedFields(before: repo.Question, after: repo.Question): stri
   }
   if (before.explanation !== after.explanation) changed.push('explanation');
   if (before.sourceUrl !== after.sourceUrl) changed.push('sourceUrl');
+  // #108: a new image, and changed alt text, by name only.
+  if (before.image?.imageId !== after.image?.imageId) changed.push('image');
+  if ((before.image?.alt ?? '') !== (after.image?.alt ?? '')) changed.push('alt');
   if (before.authorCredit !== after.authorCredit) changed.push('authorCredit');
   if (before.status !== after.status) changed.push('status');
   if (before.reviewNote !== after.reviewNote) changed.push('reviewNote');
