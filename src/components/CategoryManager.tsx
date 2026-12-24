@@ -167,6 +167,7 @@ function CoverDialog({ category, maxImageBytes, onSaved, onClose }: {
     }
   }
 
+  // The confirmation replaces the form, so opening it forgets the chosen file: a file no longer shown must never be uploaded.
   if (confirmRemove) {
     return (
       <ConfirmDialog
@@ -190,7 +191,7 @@ function CoverDialog({ category, maxImageBytes, onSaved, onClose }: {
         <>
           <button className="button button-primary" type="submit" form={id} disabled={busy}>{busy ? t.authoring.saving : t.categories.saveCover}</button>
           {category.cover && (
-            <button className="button button-danger" type="button" disabled={busy} onClick={() => setConfirmRemove(true)}>{t.categories.removeCover}</button>
+            <button className="button button-danger" type="button" disabled={busy} onClick={() => { setFile(null); setConfirmRemove(true); }}>{t.categories.removeCover}</button>
           )}
           <button className="button button-secondary" type="button" disabled={busy} onClick={onClose}>{t.common.cancel}</button>
         </>

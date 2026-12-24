@@ -800,6 +800,7 @@ function QuestionImageDialog({ question, maxImageBytes, onSaved, onClose }: {
     }
   }
 
+  // The confirmation replaces the form, so opening it forgets the chosen file: a file no longer shown must never be uploaded.
   if (confirmRemove) {
     return (
       <ConfirmDialog
@@ -823,7 +824,7 @@ function QuestionImageDialog({ question, maxImageBytes, onSaved, onClose }: {
         <>
           <button className="button button-primary" type="submit" form={id} disabled={busy}>{busy ? t.authoring.saving : t.authoring.saveImage}</button>
           {question.image && (
-            <button className="button button-danger" type="button" disabled={busy} onClick={() => setConfirmRemove(true)}>{t.authoring.removeImage}</button>
+            <button className="button button-danger" type="button" disabled={busy} onClick={() => { setFile(null); setConfirmRemove(true); }}>{t.authoring.removeImage}</button>
           )}
           <button className="button button-secondary" type="button" disabled={busy} onClick={onClose}>{t.common.cancel}</button>
         </>

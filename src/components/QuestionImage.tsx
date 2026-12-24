@@ -10,7 +10,8 @@ export function QuestionImageView({ image, member = false, small = false }: { im
   if (!image) return null;
   return (
     <figure className={small ? 'question-image question-image-small' : 'question-image'}>
-      <img src={member ? memberImageUrl(image.imageId) : imageUrl(image.imageId)} alt={image.alt} lang="en" loading="lazy" decoding="async" />
+      {/* Keyed by the image, so the next question never shows the previous picture while its own loads. */}
+      <img key={image.imageId} src={member ? memberImageUrl(image.imageId) : imageUrl(image.imageId)} alt={image.alt} lang="en" loading="lazy" decoding="async" />
     </figure>
   );
 }

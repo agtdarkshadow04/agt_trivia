@@ -12,8 +12,9 @@ import { adminState, expectAccessible, expectNoHorizontalScroll, preferences, wa
 const password = 'Member-Password-1!';
 const prompt = 'Which ship class is shown here?';
 const alt = 'A boxy ship with large cargo pods, seen from the side';
-// A 1×1 PNG.
+// A 1×1 PNG and a 1×1 GIF.
 const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64');
+const gif = Buffer.from('R0lGODlhAQABAIAAAP///wAAACH5BAEAAAAALAAAAAABAAEAAAICRAEAOw==', 'base64');
 const write = { 'x-agt-request': '1' };
 let moderatorApi: APIRequestContext;
 let categoryId = '';
@@ -106,6 +107,17 @@ test('an Editor adds an image only they and Moderators see until a Moderator app
   await expectLoaded(onCard);
   const src = await onCard.getAttribute('src');
   expect(src).toMatch(/^\/api\/member\/images\//);
+
+  // A file chosen before a cancelled removal is forgotten with the form: saving afterwards changes the alt text only.
+  await card(page).getByRole('button', { name: 'Image' }).click();
+  await dialog.getByLabel('Image').setInputFiles({ name: 'other.gif', mimeType: 'image/gif', buffer: gif });
+  await dialog.getByRole('button', { name: 'Remove image' }).click();
+  await page.getByRole('alertdialog', { name: 'Remove the image of this question?' }).getByRole('button', { name: 'Cancel' }).click();
+  await expect(dialog.getByLabel('Image')).toHaveValue('');
+  await dialog.getByLabel('Alt text').fill(`${alt} `);
+  await dialog.getByRole('button', { name: 'Save image' }).click();
+  await expect(page.getByRole('status').filter({ hasText: 'Image saved.' })).toBeVisible();
+  expect(await card(page).getByRole('img', { name: alt }).getAttribute('src')).toBe(src);
   await card(page).getByRole('button', { name: 'Edit' }).click();
   await expectLoaded(page.getByRole('region', { name: 'Preview' }).getByRole('img', { name: alt }));
   await page.getByRole('button', { name: 'Back to the list' }).click();
@@ -155,6 +167,40 @@ test('a visitor sees the image under the question and in the answer review', asy
   await page.getByText('Review your answers').click();
   await expectLoaded(page.locator('.review-item').getByRole('img', { name: alt }));
   expect(watched.consoleErrors).toEqual([]);
+});
+
+test('each question gets its own image element, so the previous picture never shows under the next question', async ({ page }) => {
+  // A second approved question with its own image, written through the API.
+  const created = await moderatorApi.post('/api/member/questions', {
+    headers: write,
+    data: { categoryId, prompt: 'Which ship class is shown in this second picture?', choices: [{ text: 'Explorer', isCorrect: true }, { text: 'Hauler', isCorrect: false }] },
+  });
+  expect(created.status(), await created.text()).toBe(201);
+  const { id } = (await created.json()).question as { id: string };
+  const withImage = await moderatorApi.put(`/api/member/questions/${id}/image`, {
+    headers: write,
+    multipart: { version: '1', alt: 'A slender ship with long scanner arrays', image: { name: 'second.gif', mimeType: 'image/gif', buffer: gif } },
+  });
+  expect(withImage.status(), await withImage.text()).toBe(200);
+  for (const verb of ['submit', 'approve']) {
+    const version = (await (await moderatorApi.get(`/api/member/questions/${id}`)).json()).version as number;
+    expect((await moderatorApi.post(`/api/member/questions/${id}/${verb}`, { headers: write, data: { version } })).status()).toBe(200);
+  }
+
+  await page.goto('/?category=pictured');
+  await page.getByRole('button', { name: /Full quiz/ }).click();
+  await expect(page.getByText('Question 1 of 2')).toBeVisible();
+  const first = await page.locator('.quiz-panel .question-image img').elementHandle();
+  const firstSrc = await first!.getAttribute('src');
+  await page.keyboard.press('a');
+  await page.keyboard.press('Enter');
+  await page.getByRole('button', { name: 'Next question' }).click();
+  await expect(page.getByText('Question 2 of 2')).toBeVisible();
+  const second = page.locator('.quiz-panel .question-image img');
+  await expectLoaded(second);
+  expect(await second.getAttribute('src')).not.toBe(firstSrc);
+  // A new element, not the old one with a changed src.
+  expect(await first!.evaluate((element) => element.isConnected)).toBe(false);
 });
 
 test('the image and its dialog fit 300 px at 2× text (UI-12, A11Y-6)', async ({ page }) => {
