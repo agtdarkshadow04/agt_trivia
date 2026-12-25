@@ -1,5 +1,7 @@
 import type { PublicCategory } from '../src/lib/api.js';
+import { dayOf } from '../src/lib/daily.js';
 import { settingValues, type AppContext } from './context.js';
+import { drawDaily } from './daily.js';
 import { publicRankedBoard } from './ranked.js';
 import { communityNumbers, listCategories, recentlyApproved, type Category } from './repository/categories.js';
 import { readSettings } from './repository/settings.js';
@@ -9,9 +11,10 @@ import * as S from './schemas.js';
 /**
  * The home page (#109): the featured category, the community's numbers, the
  * latest approved questions and, while Ranked mode is on, the top of the
- * ranked board. One public read that writes nothing, so the page appears at
- * once without its sections moving each other. Later sections (the Daily
- * Challenge, seasons, events) join this response in their own PRs.
+ * ranked board, and while the Daily Challenge is on, how many questions
+ * today's has (#110). One public read that writes nothing, so the page
+ * appears at once without its sections moving each other. Later sections
+ * (seasons, events) join this response in their own PRs.
  */
 
 /** How many of the latest approved questions and ranked board entries the home page shows. */
@@ -40,7 +43,8 @@ export function featuredCategory(categories: readonly Category[], now: Date): { 
 export function homePage(context: AppContext, now = new Date()) {
   const featured = featuredCategory(listCategories(context.db), now);
   const community = communityNumbers(context.db);
-  const ranked = settingValues(context.config, readSettings(context.db))['ranked.enabled'];
+  const values = settingValues(context.config, readSettings(context.db));
+  const ranked = values['ranked.enabled'];
   return {
     featured: featured ? { category: publicCategory(featured.category), chosen: featured.chosen } : null,
     community,
@@ -53,6 +57,7 @@ export function homePage(context: AppContext, now = new Date()) {
       category: { shortName: question.shortName, name: question.categoryName },
     })),
     rankedBoard: ranked ? publicRankedBoard(context).entries.slice(0, HOME_BOARD_ENTRIES) : null,
+    daily: values['daily.enabled'] ? { day: dayOf(now), questionCount: drawDaily(context, dayOf(now), values['daily.questionCount']).length } : null,
   };
 }
 

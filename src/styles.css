@@ -422,3 +422,10 @@ img { max-width: 100%; }
 .home-recent-meta { margin: 0; }
 .category-featured { display: inline-flex; align-items: center; gap: 0.3rem; color: var(--agt-orange); }
 .category-featured .icon { width: 1em; height: 1em; }
+
+/* The Daily Challenge (#110). */
+.daily { display: grid; gap: 0.75rem; }
+.daily-play { display: grid; gap: 0.25rem; }
+.daily-grid { margin: 0; font-size: 1.5rem; letter-spacing: 0.15rem; line-height: 1.4; overflow-wrap: anywhere; }
+.daily-summary { display: grid; gap: 0.5rem; }
+.home-daily .daily-streak { margin-top: 0.25rem; }

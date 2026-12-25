@@ -140,8 +140,13 @@ describe('the home page (#109)', () => {
   it('shows nothing to feature or recent while no question is approved', async () => {
     const fresh = testContext();
     try {
-      const home = homePage(fresh);
-      assert.deepEqual(home, { featured: null, community: { questionCount: 0, categoryCount: 0, writerCount: 0 }, recentQuestions: [], rankedBoard: null });
+      const now = new Date(Date.UTC(2031, 0, 9, 12));
+      const home = homePage(fresh, now);
+      assert.deepEqual(home, {
+        featured: null, community: { questionCount: 0, categoryCount: 0, writerCount: 0 }, recentQuestions: [], rankedBoard: null,
+        // #110: the Daily Challenge is on by default, with nothing to draw yet.
+        daily: { day: '2031-01-09', questionCount: 0 },
+      });
     } finally { fresh.close(); }
   });
 });

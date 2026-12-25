@@ -8,6 +8,7 @@ import { ConfirmDialog } from './Dialog';
 import { SelectField } from './Field';
 import { useI18n } from './I18n';
 import { LogInIcon, RefreshIcon, TrashIcon } from './Icons';
+import { MyDailySummary } from './DailyChallenge';
 import { MyRankedSummary } from './RankedBoard';
 import { useViewHeading } from './useViewHeading';
 
@@ -192,6 +193,7 @@ export function ScoresPage({ onCleared }: { /** After the history is cleared (#6
       <div role="status" className="workshop-status">{message && <p className="success-note">{message}</p>}</div>
       {actionError && <p className="error-note" role="alert">{actionError}</p>}
       {/* #66: Ranked mode's standing, whether or not the member has practice results. */}
+      <MyDailySummary />
       <MyRankedSummary />
       {empty && <p className="empty-note">{t.scores.empty}</p>}
 

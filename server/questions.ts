@@ -209,7 +209,7 @@ export class QuestionService {
     const question = this.actionable(id, version, 'delete');
     const oldImage = question.image ? getImage(this.db, question.image.imageId) : null;
     const deleted = this.db.transaction(() => {
-      if (!repo.deleteQuestion(this.db, question.id, version)) return false;
+      if (!repo.deleteQuestion(this.db, question.id, version, this.now())) return false;
       if (oldImage) deleteImage(this.db, oldImage.id);
       return true;
     });

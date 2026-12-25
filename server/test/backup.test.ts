@@ -9,6 +9,7 @@ import yazl from 'yazl';
 import { buildApp } from '../app.js';
 import { lineDiff, markerFile, type BackupHooks } from '../backup.js';
 import { ATTEMPT_KEY_NAME } from '../attempts.js';
+import { DAILY_KEY_NAME } from '../daily.js';
 import { getSecret } from '../repository/secrets.js';
 import { readSettings } from '../repository/settings.js';
 import { isSafePath, openSafeZip } from '../zip.js';
@@ -208,16 +209,18 @@ describe('restores (BAK-3, BAK-4, BAK-5)', () => {
     }
   });
 
-  it('restores the quiz attempt key with the data, and creates one for a backup without it (SEC-8, #45)', async () => {
+  it('restores the quiz attempt and Daily Challenge keys with the data, and creates them for a backup without them (SEC-8, #45, #110)', async () => {
     const s = server();
     try {
       const key = getSecret(s.context.db, ATTEMPT_KEY_NAME);
-      assert.ok(key);
+      const dailyKey = getSecret(s.context.db, DAILY_KEY_NAME);
+      assert.ok(key && dailyKey);
       const withKey = await download(s, await adminCookie(s.context));
-      s.context.db.connection.prepare('UPDATE app_secrets SET value = ? WHERE name = ?').run('replaced', ATTEMPT_KEY_NAME);
+      s.context.db.connection.prepare('UPDATE app_secrets SET value = ?').run('replaced');
       const restored = await upload(s, await adminCookie(s.context), 'restore', withKey);
       assert.equal(restored.statusCode, 200, restored.body);
       assert.equal(getSecret(s.context.db, ATTEMPT_KEY_NAME), key, 'the key is part of the backed-up data');
+      assert.equal(getSecret(s.context.db, DAILY_KEY_NAME), dailyKey, 'so is the Daily Challenge key: the day keeps its questions');
 
       s.context.db.connection.prepare('DELETE FROM app_secrets').run();
       const withoutKey = await download(s, await adminCookie(s.context));
@@ -225,6 +228,8 @@ describe('restores (BAK-3, BAK-4, BAK-5)', () => {
       assert.equal(again.statusCode, 200, again.body);
       const created = getSecret(s.context.db, ATTEMPT_KEY_NAME);
       assert.ok(created && created !== key, 'BAK-4 step 5 creates a missing key');
+      const createdDaily = getSecret(s.context.db, DAILY_KEY_NAME);
+      assert.ok(createdDaily && createdDaily !== dailyKey);
     } finally {
       await s.close();
     }

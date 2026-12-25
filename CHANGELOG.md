@@ -101,6 +101,16 @@ All notable changes to AGT Galactic Trivia are documented in this file. The form
   different playable one each UTC day, unless a Moderator features one with **Feature on the home page** on the
   Categories page (`PUT /api/member/featured-category`, audited, `409 conflict` when another Moderator changed the featured category since the page was read; migration `0020_featured_category`). Everything
   comes from one public read, `GET /api/home`, so the page appears at once. Strings in every language.
+- **Daily Challenge** (#110, `/?page=daily`): the same `daily.questionCount` questions (5) for everyone each UTC day,
+  from the categories the Admin includes (**Daily Challenge categories** in the Settings tab,
+  `GET`/`PUT /api/admin/daily/categories`), worked out from the date and a key in `app_secrets` (SEC-8) so drawing
+  writes nothing. Visitors play with `POST /api/daily/check`, which stores nothing. A member's first answer
+  (`POST /api/member/daily/answers`) starts their one attempt of the day, each answer is final, and finished days
+  make a streak (current and best) shown on the challenge, the home page and My scores. The results show a
+  spoiler-free 🟩🟥 grid to share, and each answer's explanation (#106). New settings `daily.enabled` (on) and
+  `daily.questionCount`, the public setting `daily`, `daily` on `GET /api/home`, migration `0021_daily_challenge`, and
+  the error codes `daily_closed`, `daily_day_over` and `daily_answered`. Audited by day and question position, never
+  the answer. Strings in every language.
 - **Backups include the uploaded images** (#107): `uploads/<uuid>.<ext>` for every image the database uses, copied
   with the database snapshot while writes wait (BAK-2, BAK-9). A restore checks each one (in the archive, an
   accepted image by its contents, and the type, size and checksum the database records; `archive_rejected` with the

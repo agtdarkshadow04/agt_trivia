@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useState } from 'react';
-import { imageUrl, type HomePage, type PublicCategory } from '../lib/api';
-import { getHome } from '../lib/playerApi';
+import { imageUrl, type HomePage, type MemberDaily, type MemberSession, type PublicCategory } from '../lib/api';
+import { getHome, getMemberDaily } from '../lib/playerApi';
 import { formatTranslation } from '../translations';
 import { BlankedPrompt } from './AnswerParts';
+import { StreakNumbers } from './DailyChallenge';
 import { useI18n } from './I18n';
 import { ArrowRightIcon, FolderIcon, RefreshIcon, TrophyIcon } from './Icons';
 import { useViewHeading } from './useViewHeading';
@@ -15,17 +16,22 @@ type HomeState =
 /**
  * The home page at `/` (#109): the featured category, the archive's numbers,
  * the top of the ranked board while Ranked mode is on, and the latest
- * approved questions. Everything comes in one read and appears at once, so no
- * section pushes another down; the cover keeps its 16:9 box while it loads.
+ * approved questions, and the Daily Challenge (#110). Everything comes in one
+ * read and appears at once, so no section pushes another down; the cover
+ * keeps its 16:9 box while it loads. A member's Daily Challenge result and
+ * streak fill in their panel afterwards.
  * The category list is `?page=play`.
  */
-export function Home({ onRefresh, onCategories, onChoose, onRankedBoard }: {
+export function Home({ member, onRefresh, onCategories, onChoose, onRankedBoard, onDaily }: {
+  /** The signed-in member, whose Daily Challenge result and streak the page shows. */
+  member: MemberSession | null | undefined;
   /** Reloads the app's categories and settings with the page, so its buttons find what it shows; never rejects. */
   onRefresh(): Promise<void>;
   onCategories(): void;
   /** Opens a category by its short name. */
   onChoose(shortName: string): void;
   onRankedBoard(): void;
+  onDaily(): void;
 }) {
   const { t, error, number, date } = useI18n();
   const heading = useViewHeading('home');
@@ -61,6 +67,7 @@ export function Home({ onRefresh, onCategories, onChoose, onRankedBoard }: {
       {state.status === 'ready' && (
         <div className="home-grid">
           <Featured featured={state.home.featured} onChoose={onChoose} />
+          {state.home.daily && <DailyPanel daily={state.home.daily} member={member} onDaily={onDaily} />}
           <section className="home-panel" aria-labelledby="home-community">
             <h2 id="home-community">{t.home.communityTitle}</h2>
             <dl className="home-numbers">
@@ -106,6 +113,35 @@ export function Home({ onRefresh, onCategories, onChoose, onRankedBoard }: {
             )}
           </section>
         </div>
+      )}
+    </section>
+  );
+}
+
+/** Today's Daily Challenge (#110): for a member, whether they finished it and their streak. */
+function DailyPanel({ daily, member, onDaily }: { daily: NonNullable<HomePage['daily']>; member: MemberSession | null | undefined; onDaily(): void }) {
+  const { t, number } = useI18n();
+  const [mine, setMine] = useState<MemberDaily | null>(null);
+  const memberId = member?.id ?? null;
+  useEffect(() => {
+    setMine(null);
+    if (!memberId) return undefined;
+    let current = true;
+    // A failed read only leaves out the member's own result.
+    getMemberDaily().then((loaded) => { if (current) setMine(loaded); }, () => undefined);
+    return () => { current = false; };
+  }, [memberId]);
+  const done = mine?.attempt?.finished ? mine.attempt : null;
+  return (
+    <section className="home-panel home-daily" aria-labelledby="home-daily">
+      <h2 id="home-daily">{t.daily.eyebrow}</h2>
+      <p>{daily.questionCount === 0 ? t.daily.none : formatTranslation(t.daily.homeText, { count: number(daily.questionCount) })}</p>
+      {done && <p>{formatTranslation(t.daily.homeDone, { score: number(done.correctCount), total: number(done.countedCount) })}</p>}
+      {mine && <StreakNumbers streak={mine.streak} />}
+      {daily.questionCount > 0 && (
+        <button className="button button-primary button-with-icon" type="button" onClick={onDaily}>
+          {done ? t.daily.homeView : t.daily.homePlay}<ArrowRightIcon />
+        </button>
       )}
     </section>
   );

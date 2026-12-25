@@ -56,6 +56,9 @@ export const errorCodes = [
   'run_not_active',
   'question_not_current',
   'image_rejected',
+  'daily_closed',
+  'daily_day_over',
+  'daily_answered',
 ] as const;
 
 const Params = Type.Record(Type.String(), Type.Union([Type.String(), Type.Number(), Type.Boolean()]), {
@@ -92,6 +95,7 @@ export const PublicSettings = object({
   }, 'AGT sign-in (spec §9.5).'),
   agtSignIn: Type.Boolean({ deprecated: true, description: 'The same as `iam.signIn`. Deprecated since 3.0.0, use `iam.signIn`; removed in 4.0.0 (VER-10).' }),
   ranked: Type.Boolean({ description: '`ranked.enabled`: members can play ranked runs, and the ranked board is public (#66).' }),
+  daily: Type.Boolean({ description: '`daily.enabled`: the Daily Challenge is offered (#110).' }),
   maxImageBytes: Type.Integer({ description: '`uploads.maxImageBytes`: the largest image upload in bytes (#107).' }),
 }, 'The settings the player UI needs (CFG-10); nothing sensitive.');
 
@@ -910,6 +914,73 @@ export const RankedCategoriesBody = object({
 
 export const RankedCategoriesResult = object({ categories: RankedCategoryList, notices: Type.Array(FieldErrorSchema) }, 'API-2: every category after the change.');
 
+const DailyCategory = object({
+  id: Type.String({ format: 'uuid' }),
+  shortName: Type.String(),
+  name: Type.String(),
+  questionCount: Type.Integer({ minimum: 0, description: 'Approved questions: what the Daily Challenge draws from.' }),
+  daily: Type.Boolean({ description: 'The Daily Challenge draws from it.' }),
+});
+
+export const DailyCategoryList = Type.Array(DailyCategory, { description: 'Every category, by name (a plain array, API-8).' });
+
+export const DailyCategoriesBody = object({
+  categories: Type.Array(object({ id: Type.String({ maxLength: 64 }), daily: Type.Boolean() }), {
+    maxItems: 1000, description: 'Only the categories to change; the others stay as they are.',
+  }),
+});
+
+export const DailyCategoriesResult = object({ categories: DailyCategoryList, notices: Type.Array(FieldErrorSchema) }, 'API-2: every category after the change.');
+
+const DailyDay = Type.String({ pattern: '^[0-9]{4}-[0-9]{2}-[0-9]{2}$', description: 'A UTC day, YYYY-MM-DD.' });
+
+const DailyQuestion = object({
+  position: Type.Integer({ minimum: 0, description: "The question's place in the day's challenge." }),
+  category: object({ shortName: Type.String(), name: Type.String() }, 'The category it belongs to.'),
+  ...PublicQuestion.properties,
+}, "One of the day's questions as anyone sees it (API-3): never its answer.");
+
+const DailyStreak = object({
+  current: Type.Integer({ minimum: 0, description: 'Days in a row the member finished the challenge, up to today, or up to yesterday while today is still open to them.' }),
+  best: Type.Integer({ minimum: 0, description: 'The longest such run.' }),
+});
+
+const DailyAttemptView = object({
+  questionCount: Type.Integer({ minimum: 1 }),
+  correctCount: Type.Integer({ minimum: 0 }),
+  countedCount: Type.Integer({ minimum: 0, description: 'Questions answered; those unapproved or deleted before the member answered them do not count.' }),
+  finished: Type.Boolean({ description: 'Every question is answered or left out.' }),
+  answers: Type.Array(object({
+    position: Type.Integer({ minimum: 0 }),
+    status: Type.Union([Type.Literal('pending'), Type.Literal('answered'), Type.Literal('left_out')]),
+    correct: Type.Boolean({ description: 'Whether the answer was right; false until answered.' }),
+  }), { description: 'Each question of the attempt in order: whether it was right, never the answer given.' }),
+}, "The member's attempt on the day.");
+
+export const PublicDaily = object({
+  day: DailyDay,
+  nextDayAt: Type.String({ format: 'date-time', description: 'When the next challenge starts (midnight UTC).' }),
+  questions: Type.Array(DailyQuestion, { description: "The day's questions in order, without their answers. Empty when no included category has approved questions." }),
+});
+
+export const MemberDaily = object({
+  ...PublicDaily.properties,
+  attempt: Type.Union([DailyAttemptView, Type.Null()], { description: 'The attempt so far, or null before the first answer.' }),
+  streak: DailyStreak,
+}, "Today's challenge for a member: once they have an attempt, its questions as they were when it started.");
+
+export const DailyAnswerBody = object({
+  day: DailyDay,
+  questionId: Type.String({ maxLength: 64, description: "One of the day's questions." }),
+  answer: AnswerCheckBody.properties.answer,
+});
+
+export const DailyAnswerResult = object({
+  check: AnswerCheck,
+  attempt: DailyAttemptView,
+  streak: DailyStreak,
+}, 'The checked answer, recorded as final, with the attempt and streak after it.');
+
 /** #109: what the home page shows. */
 export const HomePage = object({
   featured: Type.Union([
@@ -933,4 +1004,5 @@ export const HomePage = object({
     category: object({ shortName: Type.String(), name: Type.String() }),
   }), { maxItems: 5, description: 'The latest approved questions, newest first.' }),
   rankedBoard: Type.Union([Type.Array(RankedBoardEntry, { maxItems: 3 }), Type.Null()], { description: 'The top of the ranked board while Ranked mode is on, else null.' }),
+  daily: Type.Union([object({ day: DailyDay, questionCount: Type.Integer({ minimum: 0, description: "Today's questions; 0 when no included category has approved questions." }) }), Type.Null()], { description: '#110: today\'s Daily Challenge while `daily.enabled` is on, else null.' }),
 }, 'The home page (#109); public, display names only (API-3).');

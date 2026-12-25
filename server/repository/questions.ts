@@ -3,6 +3,8 @@ import type { NumericAnswer, QuestionContentFields, QuestionType } from '../../s
 import type { NormalizedQuestion, QuestionStatus } from '../../src/lib/validation.js';
 import { assertDataWrite } from '../dataWrite.js';
 import type { Database } from '../db.js';
+import { dayOf } from '../../src/lib/daily.js';
+import { leaveOutQuestion } from './daily.js';
 
 /**
  * The `questions` and `question_choices` tables (#15, #100). Callers validate
@@ -315,6 +317,7 @@ export function replaceQuestion(db: Database, id: string, version: number, conte
     if (result.changes === 0) return false;
     sqlite.prepare('DELETE FROM question_choices WHERE question_id = ?').run(id);
     insertContent(db, id, content, at);
+    if (status !== 'approved') leaveOutQuestion(db, id, dayOf(now), now);
     return true;
   });
 }
@@ -330,10 +333,13 @@ export interface StatusChange {
 /** Changes a question's status from `from` when its version is still `version`; returns false when either has changed. */
 export function changeQuestionStatus(db: Database, id: string, version: number, from: QuestionStatus, change: StatusChange, memberId: string, now = new Date()) {
   assertDataWrite();
-  const result = db.connection.prepare(`UPDATE questions SET status = ?, approved_by = ?, approved_at = ?, review_note = ?, version = version + 1,
-    updated_at = ?, modified_by = ? WHERE id = ? AND version = ? AND status = ?`)
-    .run(change.status, change.approvedBy, change.approvedAt, change.reviewNote, now.toISOString(), memberId, id, version, from);
-  return result.changes === 1;
+  return db.transaction((sqlite) => {
+    const changed = sqlite.prepare(`UPDATE questions SET status = ?, approved_by = ?, approved_at = ?, review_note = ?, version = version + 1,
+      updated_at = ?, modified_by = ? WHERE id = ? AND version = ? AND status = ?`)
+      .run(change.status, change.approvedBy, change.approvedAt, change.reviewNote, now.toISOString(), memberId, id, version, from).changes === 1;
+    if (changed && change.status !== 'approved') leaveOutQuestion(db, id, dayOf(now), now);
+    return changed;
+  });
 }
 
 /**
@@ -343,13 +349,25 @@ export function changeQuestionStatus(db: Database, id: string, version: number, 
  */
 export function setQuestionImage(db: Database, id: string, version: number, image: { imageId: string; alt: string } | null, status: QuestionStatus, memberId: string, now = new Date()) {
   assertDataWrite();
-  return db.connection.prepare(`UPDATE questions SET image_id = ?, image_alt = ?, status = ?, version = version + 1, updated_at = ?, modified_by = ?
-    WHERE id = ? AND version = ?`)
-    .run(image?.imageId ?? null, image?.alt ?? '', status, now.toISOString(), memberId, id, version).changes === 1;
+  return db.transaction((sqlite) => {
+    const changed = sqlite.prepare(`UPDATE questions SET image_id = ?, image_alt = ?, status = ?, version = version + 1, updated_at = ?, modified_by = ?
+      WHERE id = ? AND version = ?`)
+      .run(image?.imageId ?? null, image?.alt ?? '', status, now.toISOString(), memberId, id, version).changes === 1;
+    if (changed && status !== 'approved') leaveOutQuestion(db, id, dayOf(now), now);
+    return changed;
+  });
 }
 
-/** Deletes a question and its choices when its version is still `version`; returns false when it is not. */
-export function deleteQuestion(db: Database, id: string, version: number) {
+/**
+ * Deletes a question and its choices when its version is still `version`;
+ * returns false when it is not. Today's Daily Challenge attempts waiting for
+ * it leave it out first (#110).
+ */
+export function deleteQuestion(db: Database, id: string, version: number, now = new Date()) {
   assertDataWrite();
-  return db.connection.prepare('DELETE FROM questions WHERE id = ? AND version = ?').run(id, version).changes === 1;
+  return db.transaction((sqlite) => {
+    if (!sqlite.prepare('SELECT 1 FROM questions WHERE id = ? AND version = ?').get(id, version)) return false;
+    leaveOutQuestion(db, id, dayOf(now), now);
+    return sqlite.prepare('DELETE FROM questions WHERE id = ? AND version = ?').run(id, version).changes === 1;
+  });
 }

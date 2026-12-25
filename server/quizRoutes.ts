@@ -66,8 +66,8 @@ export function playableQuestion(question: Question, random: () => number) {
   return { type: question.type, prompt: question.prompt, choices, matches, unit: question.numeric?.unit ?? '', multiAnswer: isMultiAnswer(question), image: question.image };
 }
 
-/** A question as visitors see it in a quiz (API-3). The answer is checked by `checkAnswer()` once the player locks it (#98). */
-function publicQuestion(question: Question, random: () => number) {
+/** A question as visitors see it in a quiz (API-3). The answer is checked by `checkAnswer()` once the player locks it (#98). Shared with the Daily Challenge (#110). */
+export function publicQuestion(question: Question, random: () => number) {
   const { type, prompt, choices, matches, unit, multiAnswer, image } = playableQuestion(question, random);
   return { id: question.id, type, prompt, choices, matches, unit, multiAnswer, image, authorCredit: question.authorCredit };
 }
@@ -105,11 +105,23 @@ export function checkAnswer(context: AppContext, body: { attemptToken: string; q
   if (!question || question.status !== 'approved' || question.categoryId !== verified.claims.categoryId) {
     throw new HttpError(404, 'not_found', 'The question is not part of this quiz any more.');
   }
-  // #100: an answer in another type's field, or with a choice the question does not have twice, is a wrong request.
-  const problem = playerAnswerError(question, body.answer, false);
+  assertValidAnswer(question, body.answer);
+  return answerCheck(question, body.answer);
+}
+
+/** #100: an answer in another type's field, or with a choice the question does not have or twice, is a wrong request. */
+export function assertValidAnswer(question: Question, answer: PlayerAnswer) {
+  const problem = playerAnswerError(question, answer, false);
   if (problem) throw new HttpError(400, 'validation_failed', 'The answer is not valid.', { fields: [{ ...problem, field: `answer.${problem.field}` }] });
-  // #106: the explanation only comes with the check, so it cannot give the answer away early.
-  return { questionId: question.id, correct: gradeAnswer(question, body.answer), ...correctAnswer(question), explanation: question.explanation, sourceUrl: question.sourceUrl };
+}
+
+/**
+ * A checked answer with the correct one (#98), shared with the Daily
+ * Challenge (#110). #106: the explanation only comes with the check, so it
+ * cannot give the answer away early.
+ */
+export function answerCheck(question: Question, answer: PlayerAnswer): AnswerCheck {
+  return { questionId: question.id, correct: gradeAnswer(question, answer), ...correctAnswer(question), explanation: question.explanation, sourceUrl: question.sourceUrl };
 }
 
 /**

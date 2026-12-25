@@ -239,6 +239,8 @@ Settings come from three places:
 | `ranked.ratingRuns` | `10` | How many of a member's latest ranked runs their rating averages (1–50) |
 | `ranked.cooldownDays` | `14` | Days before a member can be shown a ranked question again (0–365) |
 | `ranked.boardSize` | `20` | How many members the ranked board shows (3–100) |
+| `daily.enabled` | `true` | Whether the [Daily Challenge](#daily-challenge) is offered |
+| `daily.questionCount` | `5` | Questions in the Daily Challenge (3–20) |
 | `iam.enabled` | `false` | Whether members can sign in with their AGT account ([AGT sign-in](#agt-sign-in)); needs `iam.baseUrl`, `iam.appId` and `AGT_TRIVIA_IAM_API_KEY`. Turning it off signs every AGT member out |
 | `uploads.maxImageBytes` | `10485760` (10 MiB) | Largest image upload, in bytes (1024 to 10 MiB, which is also the cap) |
 | `backup.maxZipBytes` | `209715200` (200 MiB) | Largest backup upload, in bytes (1024 to 2 GiB) |
@@ -322,6 +324,7 @@ The **home page** at `/` shows:
 - **Today's category**, a different playable category each day (UTC), or the **Featured category** a Moderator
   chose;
 - the archive's numbers: approved questions, the categories that have some, and the writers credited with one;
+- the [Daily Challenge](#daily-challenge), with a member's result and streak;
 - the top three of the ranked board, while Ranked mode is on;
 - the five questions approved most recently, with their category (prompts only, never the answers).
 
@@ -360,6 +363,28 @@ is shown and **Lock answer** tries again), so the correct answers never reach th
 A question withdrawn while the quiz is played counts neither right nor wrong. Anonymous play saves nothing. The **Settings** button in the header sets the
 language, the time zone (for the dates in [score history](#score-history)) and the text size (1× to 2×); they are stored in this browser and shared with the admin dashboard. The
 questions and categories themselves stay in English, in every language.
+
+### Daily Challenge
+
+The **Daily Challenge** (`/?page=daily`, on by default: `daily.enabled`) gives everyone the same
+`daily.questionCount` questions (5 by default) each day, from midnight to midnight UTC. They come from the categories
+the Admin ticks under **Daily Challenge categories** in the dashboard's Settings tab (all of them until the Admin
+leaves some out), spread across the categories. The server works them out from the date and a key it keeps with
+the data, so nobody can know a later day's questions in advance, and a backup restores the same questions.
+
+Visitors play it like a quiz, with each answer checked on the server, and nothing is kept: reloading starts over.
+A signed-in member gets **one attempt a day**: their first answer starts it, every answer is final, and leaving
+keeps their place, so **Continue today's challenge** goes on with the next question. A finished day counts towards
+their **streak**, the days in a row they finished it (the current one, alive until a day is missed, and their best),
+on the challenge, the home page and My scores. A question unapproved or deleted that day before the member reaches it
+is left out, even if it comes back; a day once over never changes. An attempt keeps its questions even if the Admin changes the categories that day; a challenge left open past
+midnight UTC ends, and **Play today's challenge** starts the new one.
+
+The results show the score, a grid of 🟩 (right), 🟥 (wrong) and ⬛ (left out) squares in the order played, each
+answer's explanation in **Review your answers**, and when the next challenge starts. **Share result** shares the
+date, the score, the grid and a member's streak with the challenge's link: never the questions or answers. The
+server stores whether each of a member's answers was right, never the answer given, and the audit log records the
+day and the question's place.
 
 ### Score history
 

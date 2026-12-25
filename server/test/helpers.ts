@@ -5,6 +5,7 @@ import { parseConfig } from '../config.js';
 import type { AppContext } from '../context.js';
 import { withDataWrite } from '../dataWrite.js';
 import { ensureAttemptKey } from '../attempts.js';
+import { ensureDailyKey } from '../daily.js';
 import { Database, openDatabase, openSqlite, runMigrations } from '../db.js';
 import { openLogStore } from '../logs.js';
 import { CategoryService } from '../categories.js';
@@ -45,6 +46,7 @@ export function testContext(config = '', options: TestContextOptions = {}): Test
   }
   // As server/index.ts does before listening (SEC-8, #45).
   ensureAttemptKey(db);
+  ensureDailyKey(db);
   const { store: logs } = openLogStore(':memory:', { now: options.now });
   return {
     config: parseConfig(config),
