@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
-import type { MyRanked, RankedLeaderboard } from '../lib/api';
+import type { HallOfFameSeason, MyRanked, RankedLeaderboard } from '../lib/api';
 import { ApiError } from '../lib/client';
-import { getMemberPreferences, getMyRanked, getRankedLeaderboard } from '../lib/playerApi';
+import { getHallOfFame, getMemberPreferences, getMyRanked, getRankedLeaderboard } from '../lib/playerApi';
 import { formatTranslation } from '../translations';
 import { useI18n } from './I18n';
 import { RefreshIcon, TimerIcon } from './Icons';
@@ -11,15 +11,17 @@ type BoardState =
   | { status: 'loading' }
   | { status: 'closed' }
   | { status: 'error'; cause: unknown }
-  | { status: 'ready'; board: RankedLeaderboard };
+  | { status: 'ready'; board: RankedLeaderboard; hall: HallOfFameSeason[] };
 
 /**
  * `?page=board` (#66): the one ranked board, public while Ranked mode is on.
  * Members who chose to appear publicly, by display name only, best
- * rating first; members with few runs below, as provisional.
+ * rating first; members with few runs below, as provisional. #111: the
+ * board is the current season's, or the off-season's, with every finished
+ * season's Hall of Fame below it.
  */
 export function RankedBoard({ signedIn, onPlay }: { signedIn: boolean; onPlay(): void }) {
-  const { t, error, number, percent } = useI18n();
+  const { t, error, number, percent, dateTime } = useI18n();
   const heading = useViewHeading('ranked:board');
   const [state, setState] = useState<BoardState>({ status: 'loading' });
   const [optedIn, setOptedIn] = useState<boolean | null>(null);
@@ -31,12 +33,21 @@ export function RankedBoard({ signedIn, onPlay }: { signedIn: boolean; onPlay():
   const load = useCallback(async () => {
     setState({ status: 'loading' });
     try {
-      setState({ status: 'ready', board: await getRankedLeaderboard() });
+      // The Hall of Fame is an extra: the board shows without it.
+      const [board, hall] = await Promise.all([getRankedLeaderboard(), getHallOfFame().catch(() => [])]);
+      setState({ status: 'ready', board, hall });
     } catch (cause) {
       setState(cause instanceof ApiError && cause.code === 'ranked_closed' ? { status: 'closed' } : { status: 'error', cause });
     }
   }, []);
   useEffect(() => { void load(); }, [load]);
+
+  // #111: the season this board is, or the off-season; nothing before any season.
+  const board = state.status === 'ready' ? state.board : null;
+  const period = !board ? null
+    : board.season ? formatTranslation(t.ranked.seasonNow, { name: board.season.name, date: dateTime(board.season.endsAt) })
+      : board.periodEndsAt ? formatTranslation(t.ranked.offSeasonUntil, { date: dateTime(board.periodEndsAt) })
+        : board.periodStartsAt ? t.ranked.offSeason : null;
 
   const table = (caption: string, rows: readonly { rank?: number; displayName: string; rating: number; runs: number; accuracy: number }[], ranked: boolean) => (
     <div className="leaderboard-scroll" tabIndex={0} role="region" aria-label={caption}>
@@ -85,6 +96,7 @@ export function RankedBoard({ signedIn, onPlay }: { signedIn: boolean; onPlay():
       )}
       {state.status === 'ready' && (
         <>
+          {period && <p className="ranked-season">{period}</p>}
           <p className="workshop-intro">{formatTranslation(t.ranked.boardIntro, { runs: number(state.board.ratingRuns), count: number(state.board.provisionalRuns) })}</p>
           {state.board.entries.length === 0 && state.board.provisional.length === 0 && <p className="empty-note">{t.ranked.boardEmpty}</p>}
           {state.board.entries.length > 0 && table(t.ranked.boardCaption, state.board.entries, true)}
@@ -95,8 +107,36 @@ export function RankedBoard({ signedIn, onPlay }: { signedIn: boolean; onPlay():
             </>
           )}
           {signedIn && optedIn === false && <p className="field-help">{t.leaderboard.joinHint}</p>}
+          {state.hall.length > 0 && <HallOfFame seasons={state.hall} />}
         </>
       )}
+    </section>
+  );
+}
+
+/** #111: every finished season's final top places, latest first; a member no longer shown leaves their place empty. */
+function HallOfFame({ seasons }: { seasons: readonly HallOfFameSeason[] }) {
+  const { t, number, date } = useI18n();
+  return (
+    <section className="hall-of-fame" aria-labelledby="hall-of-fame-heading">
+      <h2 id="hall-of-fame-heading" className="scores-heading">{t.ranked.hallTitle}</h2>
+      <p className="field-help">{t.ranked.hallIntro}</p>
+      {seasons.map((season) => (
+        <article key={season.id} className="hall-season" aria-labelledby={`hall-${season.id}`}>
+          <h3 id={`hall-${season.id}`}>{season.name}</h3>
+          <p className="field-help hall-dates">{formatTranslation(t.ranked.hallDates, { start: date(season.startsAt), end: date(season.endsAt) })}</p>
+          {season.entries.length === 0 ? <p className="empty-note">{t.ranked.hallEmpty}</p> : (
+            <ol className="hall-entries">
+              {season.entries.map((entry) => (
+                <li key={entry.place} value={entry.place}>
+                  <span className="hall-name">{entry.displayName}</span>
+                  <span className="hall-rating">{formatTranslation(t.ranked.hallRating, { rating: number(entry.rating) })}</span>
+                </li>
+              ))}
+            </ol>
+          )}
+        </article>
+      ))}
     </section>
   );
 }
@@ -112,6 +152,7 @@ export function MyRankedSummary() {
   return (
     <section className="ranked-summary" aria-labelledby="ranked-summary-heading">
       <h2 id="ranked-summary-heading" className="scores-heading">{t.ranked.scoresTitle}</h2>
+      {mine.enabled && mine.season && <p className="field-help">{formatTranslation(t.ranked.scoresSeason, { name: mine.season.name })}</p>}
       <dl className="category-counts">
         <div><dt>{t.ranked.ratingLabel}</dt><dd>{mine.rating === null ? t.ranked.scoresUnranked : number(mine.rating)}</dd></div>
         <div><dt>{t.ranked.scoresRank}</dt><dd>{mine.rank === null ? t.ranked.scoresUnranked : number(mine.rank)}</dd></div>

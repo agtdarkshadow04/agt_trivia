@@ -5,10 +5,11 @@ import { formatTranslation } from '../translations';
 import { formErrors, noFormErrors, TextField } from '../components/Field';
 import { listDailyCategories, listRankedCategories, listSettings, saveDailyCategories, saveRankedCategories, updateSettings, type IamStatus, type SettingState, type SettingValue } from './api';
 import { useAdminI18n } from './context';
+import { SeasonsPanel } from './SeasonsPanel';
 import type { AdminTranslations } from './i18n';
 
 type Key = 'site.title' | 'site.supportUrl' | 'quiz.shortLength' | 'quiz.longLength'
-  | 'ranked.enabled' | 'ranked.questionsPerRun' | 'ranked.secondsPerQuestion' | 'ranked.ratingRuns' | 'ranked.cooldownDays' | 'ranked.boardSize'
+  | 'ranked.enabled' | 'ranked.questionsPerRun' | 'ranked.secondsPerQuestion' | 'ranked.ratingRuns' | 'ranked.cooldownDays' | 'ranked.boardSize' | 'ranked.hallOfFameSize'
   | 'daily.enabled' | 'daily.questionCount'
   | 'uploads.maxImageBytes' | 'backup.maxZipBytes' | 'backup.maxUncompressedBytes' | 'backup.maxEntries' | 'iam.enabled'
   | 'logs.serverRetentionDays' | 'logs.serverMaxEntries' | 'logs.auditRetentionDays' | 'logs.auditMaxEntries';
@@ -23,6 +24,7 @@ const groups: { title: (a: AdminTranslations) => string; help?: (a: AdminTransla
     keys: [
       { key: 'ranked.enabled', type: 'checkbox' }, { key: 'ranked.questionsPerRun', type: 'number' }, { key: 'ranked.secondsPerQuestion', type: 'number' },
       { key: 'ranked.ratingRuns', type: 'number' }, { key: 'ranked.cooldownDays', type: 'number' }, { key: 'ranked.boardSize', type: 'number' },
+      { key: 'ranked.hallOfFameSize', type: 'number' },
     ],
   },
   { title: (a) => a.settings.daily, help: (a) => a.settings.dailyHelp, keys: [{ key: 'daily.enabled', type: 'checkbox' }, { key: 'daily.questionCount', type: 'number' }] },
@@ -53,6 +55,7 @@ const labels = (a: AdminTranslations): Record<Key, string> => ({
   'ranked.ratingRuns': a.settings.rankedRatingRuns,
   'ranked.cooldownDays': a.settings.rankedCooldownDays,
   'ranked.boardSize': a.settings.rankedBoardSize,
+  'ranked.hallOfFameSize': a.settings.rankedHallOfFameSize,
   'daily.enabled': a.settings.dailyEnabled,
   'daily.questionCount': a.settings.dailyQuestionCount,
   'uploads.maxImageBytes': a.settings.maxImageBytes,
@@ -307,6 +310,7 @@ export function SettingsPanel() {
         save={saveRanked}
         strings={{ title: a.settings.rankedCategories, help: a.settings.rankedCategoriesHelp, save: a.settings.rankedCategoriesSave, saved: a.settings.rankedCategoriesSaved }}
       />
+      <SeasonsPanel />
       <CategoryChecklist
         load={loadDaily}
         save={saveDaily}

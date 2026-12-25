@@ -1,4 +1,4 @@
-import type { AnswerCheck, CategoryBody, DailyAttempt, DailyStreak, MemberDaily, PublicDaily, CategoryStats, HomePage, MyRanked, RankedLeaderboard, RankedQuestion, RankedRun, ManagedCategory, QuizResultRecord, MemberQuestion, MemberQuestionStatus, MemberSession, PublicCategory, PublicQuiz, PublicSettings, QuestionBody, QuestionCounts, QuestionPage, QuestionReport, QuizLength } from './api.js';
+import type { AnswerCheck, CategoryBody, DailyAttempt, DailyStreak, MemberDaily, PublicDaily, CategoryStats, HomePage, HallOfFameSeason, MyRanked, RankedLeaderboard, RankedQuestion, RankedRun, ManagedCategory, QuizResultRecord, MemberQuestion, MemberQuestionStatus, MemberSession, PublicCategory, PublicQuiz, PublicSettings, QuestionBody, QuestionCounts, QuestionPage, QuestionReport, QuizLength } from './api.js';
 import type { FieldError } from './errors.js';
 import type { PlayerAnswer } from './questionTypes.js';
 import { ApiError, apiRequest } from './client.js';
@@ -253,3 +253,5 @@ export const answerRankedQuestion = (runId: string, position: number, answer: Pl
 export const getMyRanked = () => apiRequest<MyRanked>('/api/member/ranked/me');
 
 export const getRankedLeaderboard = () => apiRequest<RankedLeaderboard>('/api/ranked/leaderboard');
+/** #111: every finished season's final top places, latest first. */
+export const getHallOfFame = () => apiRequest<HallOfFameSeason[]>('/api/ranked/hall-of-fame');

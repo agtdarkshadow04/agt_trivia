@@ -239,6 +239,7 @@ Settings come from three places:
 | `ranked.ratingRuns` | `10` | How many of a member's latest ranked runs their rating averages (1–50) |
 | `ranked.cooldownDays` | `14` | Days before a member can be shown a ranked question again (0–365) |
 | `ranked.boardSize` | `20` | How many members the ranked board shows (3–100) |
+| `ranked.hallOfFameSize` | `3` | How many places each finished [ranked season](#ranked-seasons-and-the-hall-of-fame) keeps in the Hall of Fame (1–20) |
 | `daily.enabled` | `true` | Whether the [Daily Challenge](#daily-challenge) is offered |
 | `daily.questionCount` | `5` | Questions in the Daily Challenge (3–20) |
 | `iam.enabled` | `false` | Whether members can sign in with their AGT account ([AGT sign-in](#agt-sign-in)); needs `iam.baseUrl`, `iam.appId` and `AGT_TRIVIA_IAM_API_KEY`. Turning it off signs every AGT member out |
@@ -455,6 +456,24 @@ The server runs every ranked run:
 The questions are the same ones Practice plays, and Practice shows their answers, so studying them stays possible;
 the time limit and the cooldown make that worth little. Ranked runs are in backups like the rest of the data, and
 deleting a member deletes their runs.
+
+#### Ranked seasons and the Hall of Fame
+
+The Admin plans **seasons** under **Ranked seasons** in the dashboard's Settings tab: a name, a start and an end, in
+the browser's time zone. Seasons never overlap. An upcoming season can be changed or deleted freely; a running season
+keeps its start but can be renamed and its end moved (not into the past, nor past the next season's start); a
+finished season can only be renamed.
+
+A ranked run counts towards the season in which it **ends**. The ranked board, and each member's rating, rank and
+runs, are those of the season running now, which the board names with its end. Ranked play never stops between
+seasons: runs that end then count towards an **off-season** board, which starts empty after each season and never
+enters the Hall of Fame. Before the first season, the board covers every run so far.
+
+Within a minute of a season's end, its final top `ranked.hallOfFameSize` places (3 by default) of the public board
+are kept as the season's **Hall of Fame**, shown below the board with each member's display name and rating. Only
+members who turned on **Show me publicly** and had at least 3 runs in the season are on it. **A member who later
+turns off Show me publicly is removed from the Hall of Fame**: their place stays empty and the others keep theirs, and
+turning it on again shows it again. Deleting a member removes their places.
 
 ## Writing and reviewing questions
 

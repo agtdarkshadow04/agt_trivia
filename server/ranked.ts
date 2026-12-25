@@ -12,7 +12,9 @@ import { HttpError, MaintenanceError } from './http.js';
 import { playableQuestion } from './quizRoutes.js';
 import { getQuestion } from './repository/questions.js';
 import * as repo from './repository/ranked.js';
+import type { HallEntryInput, Season } from './repository/seasons.js';
 import { readSettings } from './repository/settings.js';
+import { periodAt, publicSeason } from './seasons.js';
 
 /**
  * Ranked mode (#66). The server owns every run: it draws the questions from
@@ -97,22 +99,41 @@ function requireOpen(context: AppContext) {
 const roundRating = (rating: number) => Math.round(rating);
 const accuracyOf = (correct: number, counted: number) => (counted > 0 ? Math.round((100 * correct) / counted) : 0);
 
-/** Every opted-in member's board entry, best first: rating, then accuracy, then who reached it first. */
-function sortedBoard(context: AppContext, ratingRuns: number) {
-  return repo.boardRows(context.db, ratingRuns)
+/** Every opted-in member's board entry in `window`, best first: rating, then accuracy, then who reached it first. */
+function sortedBoard(context: AppContext, ratingRuns: number, window: repo.RunWindow) {
+  return repo.boardRows(context.db, ratingRuns, window)
     .map((row) => ({ ...row, accuracy: accuracyOf(row.correct, row.counted) }))
     .sort((a, b) => b.rating - a.rating || b.accuracy - a.accuracy || a.ratedAt.localeCompare(b.ratedAt) || a.memberId.localeCompare(b.memberId));
 }
 
-/** The public board (`403 ranked_closed` while Ranked mode is off): display names only (API-3). */
-export function publicRankedBoard(context: AppContext) {
+/**
+ * A finished season's final standings for its Hall of Fame (#111): the
+ * ranked (not provisional) entries of its board as it ended, best first.
+ */
+export function seasonStandings(context: AppContext) {
+  return (season: Season): HallEntryInput[] => {
+    const board = sortedBoard(context, values(context)['ranked.ratingRuns'], { from: season.startsAt, to: season.endsAt });
+    return board.filter((row) => row.runs >= RANKED_SCORING.provisionalRuns)
+      .map((row) => ({ memberId: row.memberId, rating: roundRating(row.rating), runs: row.runs, accuracy: row.accuracy }));
+  };
+}
+
+/**
+ * The public board (`403 ranked_closed` while Ranked mode is off) of the
+ * current season, or of the off-season (#111): display names only (API-3).
+ */
+export function publicRankedBoard(context: AppContext, now = new Date()) {
   const settings = requireOpen(context);
-  const board = sortedBoard(context, settings['ranked.ratingRuns']);
+  const period = periodAt(context.db, now);
+  const board = sortedBoard(context, settings['ranked.ratingRuns'], period.window);
   const ranked = board.filter((row) => row.runs >= RANKED_SCORING.provisionalRuns);
   const provisional = board.filter((row) => row.runs < RANKED_SCORING.provisionalRuns).sort((a, b) => b.runs - a.runs || b.rating - a.rating);
   const size = settings['ranked.boardSize'];
   const entry = (row: (typeof board)[number]) => ({ displayName: row.displayName, rating: roundRating(row.rating), runs: row.runs, accuracy: row.accuracy });
   return {
+    season: period.season ? publicSeason(period.season) : null,
+    periodStartsAt: period.window.from,
+    periodEndsAt: period.window.to,
     ratingRuns: settings['ranked.ratingRuns'],
     provisionalRuns: RANKED_SCORING.provisionalRuns,
     entries: ranked.slice(0, size).map((row, index) => ({ rank: index + 1, ...entry(row) })),
@@ -240,9 +261,9 @@ export class RankedService {
     return run;
   }
 
-  /** The mean score of the member's latest `ratingRuns` ended runs, leaving out `exceptRunId`; null without any. */
-  private rating(ratingRuns: number, exceptRunId: string | null = null) {
-    const runs = repo.endedRuns(this.db, this.member.id, ratingRuns + 1).filter((run) => run.id !== exceptRunId).slice(0, ratingRuns);
+  /** The mean score of the member's latest `ratingRuns` ended runs in `window`, leaving out `exceptRunId`; null without any. */
+  private rating(ratingRuns: number, window: repo.RunWindow, exceptRunId: string | null = null) {
+    const runs = repo.endedRuns(this.db, this.member.id, ratingRuns + 1, window).filter((run) => run.id !== exceptRunId).slice(0, ratingRuns);
     return runs.length ? runs.reduce((sum, run) => sum + run.score, 0) / runs.length : null;
   }
 
@@ -250,8 +271,10 @@ export class RankedService {
     const closed = repo.runAnswers(this.db, run.id).filter((answer) => answer.status !== 'pending' && answer.status !== 'served').length;
     let totals: RankedTotals | null = null;
     if (run.status !== 'active') {
-      const after = this.rating(ratingRuns)!;
-      const before = this.rating(ratingRuns, run.id);
+      // #111: the rating of the season, or off-season, the run ended in.
+      const { window } = periodAt(this.db, run.finishedAt!);
+      const after = this.rating(ratingRuns, window)!;
+      const before = this.rating(ratingRuns, window, run.id);
       totals = {
         score: run.score,
         correctCount: run.correctCount,
@@ -396,17 +419,19 @@ export class RankedService {
     return this.view(this.ownRun(runId), values(this.context)['ranked.ratingRuns']);
   }
 
-  /** The member's own rating, rank on the board, open run and latest ended runs. */
+  /** The member's own rating, rank on the board and runs this season or off-season (#111), open run and latest ended runs. */
   mine() {
     const settings = values(this.context);
     const ratingRuns = settings['ranked.ratingRuns'];
-    const runs = repo.endedRunCount(this.db, this.member.id);
-    const rating = this.rating(ratingRuns);
-    const latest = repo.endedRuns(this.db, this.member.id, ratingRuns);
-    const board = sortedBoard(this.context, ratingRuns).filter((row) => row.runs >= RANKED_SCORING.provisionalRuns);
+    const period = periodAt(this.db, this.now());
+    const runs = repo.endedRunCount(this.db, this.member.id, period.window);
+    const rating = this.rating(ratingRuns, period.window);
+    const latest = repo.endedRuns(this.db, this.member.id, ratingRuns, period.window);
+    const board = sortedBoard(this.context, ratingRuns, period.window).filter((row) => row.runs >= RANKED_SCORING.provisionalRuns);
     const position = board.findIndex((row) => row.memberId === this.member.id);
     return {
       enabled: settings['ranked.enabled'],
+      season: period.season ? publicSeason(period.season) : null,
       questionsPerRun: settings['ranked.questionsPerRun'],
       secondsPerQuestion: settings['ranked.secondsPerQuestion'],
       rating: rating === null ? null : roundRating(rating),

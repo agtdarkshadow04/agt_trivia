@@ -63,3 +63,12 @@
 /* The sheet import (#22). */
 .import-steps { display: grid; gap: 0.4rem; margin: 0.75rem 0 0; padding-left: 1.4rem; line-height: 1.5; }
 .import-problems { display: grid; gap: 0.5rem; margin: 0.75rem 0 0; padding-left: 1.25rem; line-height: 1.5; overflow-wrap: anywhere; }
+
+/* #111: the ranked seasons in the Settings tab. */
+.seasons-panel { margin-top: 1.5rem; }
+.seasons-panel .section-heading { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.75rem; }
+.seasons-panel .settings-heading { margin: 0; }
+.seasons-panel .season-name { font-weight: 600; overflow-wrap: anywhere; min-width: 8rem; }
+.seasons-panel .season-status { white-space: nowrap; }
+/* The times wrap, so the table fits the panel. */
+.seasons-panel .log-table time { white-space: normal; }

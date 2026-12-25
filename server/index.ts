@@ -12,8 +12,9 @@ import { markerFile } from './backup.js';
 import { iamMissingName, iamStatus } from './iam.js';
 import { createLogger, LOG_MIGRATIONS, logStoreStream, openLogStore, startRetention } from './logs.js';
 import { OperationLock } from './operation.js';
-import { startAbandonedRunCloser } from './ranked.js';
+import { seasonStandings, startAbandonedRunCloser } from './ranked.js';
 import { readSettings } from './repository/settings.js';
+import { startSeasonFinalizer } from './seasons.js';
 import { setupPasswordCheck } from './session.js';
 import { loadStartup, type Startup } from './startup.js';
 
@@ -131,6 +132,8 @@ const retention = startRetention(logs, () => {
 }, logger, () => (operations.inMaintenance ? null : operations.enterActivity()));
 // #99: ranked runs whose members left are closed once their time has run out (a job, like retention; BAK-8).
 const abandonedRuns = startAbandonedRunCloser(context, logger);
+// #111: a ranked season that has ended keeps its Hall of Fame (a job too).
+const seasons = startSeasonFinalizer(context, seasonStandings(context), logger);
 
 let stopping = false;
 async function shutdown(signal: string) {
@@ -139,6 +142,7 @@ async function shutdown(signal: string) {
   logger.info({ source: 'shutdown', signal }, 'Shutting down.');
   retention.stop();
   abandonedRuns.stop();
+  seasons.stop();
   await app.close();
   opened.db.close();
   logs.close();

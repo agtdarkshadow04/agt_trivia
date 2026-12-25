@@ -70,6 +70,10 @@ export const EDITABLE_SETTINGS = {
   'ranked.boardSize': editable(
     integer(rankedLimits.boardSize.min, rankedLimits.boardSize.max), 20, 'How many members the ranked board shows (3-100).',
   ),
+  'ranked.hallOfFameSize': editable(
+    integer(rankedLimits.hallOfFameSize.min, rankedLimits.hallOfFameSize.max), 3,
+    'How many places each finished ranked season keeps in the Hall of Fame (1-20; #111).',
+  ),
   'daily.enabled': editable(Type.Boolean(), true, 'Whether the Daily Challenge is offered: the same questions for everyone each UTC day (#110).'),
   'daily.questionCount': editable(
     integer(dailyLimits.questionCount.min, dailyLimits.questionCount.max), 5, 'Questions in the Daily Challenge (3-20).',
@@ -191,6 +195,7 @@ export const ConfigSchema = Type.Object({
     ratingRuns: fileSetting('ranked.ratingRuns'),
     cooldownDays: fileSetting('ranked.cooldownDays'),
     boardSize: fileSetting('ranked.boardSize'),
+    hallOfFameSize: fileSetting('ranked.hallOfFameSize'),
   }),
   daily: group({
     enabled: fileSetting('daily.enabled'),
