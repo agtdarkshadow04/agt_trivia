@@ -31,7 +31,7 @@ describe('setting precedence (CFG-7)', () => {
   it('lists every setting in EDITABLE_SETTINGS order', () => {
     assert.deepEqual(settingStates(parseConfig(''), new Map()).map((state) => state.key), [
       'site.title', 'site.supportUrl', 'quiz.shortLength', 'quiz.longLength',
-      'ranked.enabled', 'ranked.questionsPerRun', 'ranked.secondsPerQuestion', 'ranked.ratingRuns', 'ranked.cooldownDays', 'ranked.boardSize', 'daily.enabled', 'daily.questionCount', 'uploads.maxImageBytes',
+      'ranked.enabled', 'ranked.questionsPerRun', 'ranked.secondsPerQuestion', 'ranked.ratingRuns', 'ranked.cooldownDays', 'ranked.boardSize', 'ranked.hallOfFameSize', 'daily.enabled', 'daily.questionCount', 'uploads.maxImageBytes',
       'backup.maxZipBytes', 'backup.maxUncompressedBytes', 'backup.maxEntries', 'iam.enabled', 'logs.serverRetentionDays', 'logs.serverMaxEntries', 'logs.auditRetentionDays', 'logs.auditMaxEntries',
     ]);
   });

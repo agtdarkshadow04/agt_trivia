@@ -1,8 +1,11 @@
 import type { FastifyRequest } from 'fastify';
 import type { PlayerAnswer } from '../src/lib/questionTypes.js';
-import { publicRankedBoard, RankedService, rankedCategories, setRankedCategories } from './ranked.js';
+import type { SeasonInput } from '../src/lib/validation.js';
+import { publicRankedBoard, RankedService, rankedCategories, rankedEnabled, setRankedCategories } from './ranked.js';
 import type { RouteDefinition } from './routes.js';
 import * as S from './schemas.js';
+import { hallOfFame, SeasonService } from './seasons.js';
+import { HttpError } from './http.js';
 
 /**
  * Ranked mode (#66): a member's runs (member cookie, `x-agt-request: 1` on
@@ -98,9 +101,87 @@ export const rankedRoutes: readonly RouteDefinition[] = [
     operationId: 'getRankedLeaderboard',
     tag: 'public',
     summary: 'Read the ranked board of the members who chose to appear publicly.',
-    description: 'Only while `ranked.enabled` is on (`403 ranked_closed` otherwise). Display names only.',
+    description: 'Only while `ranked.enabled` is on (`403 ranked_closed` otherwise). The board of the season running now, or of the off-season since the last one ended (#111). Display names only.',
     schema: { response: { 200: S.RankedLeaderboard } },
     handler: (context) => publicRankedBoard(context),
+  },
+  {
+    method: 'GET',
+    url: '/api/ranked/hall-of-fame',
+    auth: 'none',
+    writesData: false,
+    operationId: 'getHallOfFame',
+    tag: 'public',
+    summary: 'Read the final top places of every finished ranked season.',
+    description: 'Only while `ranked.enabled` is on (`403 ranked_closed` otherwise). Each season\'s final top `ranked.hallOfFameSize` places, kept when it ended (#111); a member who no longer appears publicly is left out and their place stays empty. Display names only.',
+    schema: { response: { 200: S.HallOfFame } },
+    handler: (context) => {
+      if (!rankedEnabled(context)) throw new HttpError(403, 'ranked_closed', 'Ranked mode is turned off.');
+      return hallOfFame(context);
+    },
+  },
+  {
+    method: 'GET',
+    url: '/api/admin/ranked/seasons',
+    auth: 'admin',
+    writesData: false,
+    operationId: 'listRankedSeasons',
+    tag: 'ranked',
+    summary: 'List the ranked seasons.',
+    schema: { response: { 200: S.AdminSeasonList } },
+    handler: (context) => new SeasonService(context).list(),
+  },
+  {
+    method: 'POST',
+    url: '/api/admin/ranked/seasons',
+    auth: 'admin',
+    writesData: true,
+    operationId: 'createRankedSeason',
+    tag: 'ranked',
+    summary: 'Plan a ranked season.',
+    description: 'It starts now or later and overlaps no other season (field errors `in_the_past`, `season_overlap`).',
+    schema: { body: S.SeasonBody, response: { 201: S.SeasonResult } },
+    handler: (context, request, reply) => {
+      const season = new SeasonService(context).create(request.body as SeasonInput);
+      request.audit = { targetType: 'ranked_season', targetId: season.id, details: { name: season.name } };
+      reply.code(201);
+      return { season, notices: [] };
+    },
+  },
+  {
+    method: 'PUT',
+    url: '/api/admin/ranked/seasons/:id',
+    auth: 'admin',
+    writesData: true,
+    operationId: 'replaceRankedSeason',
+    tag: 'ranked',
+    summary: 'Change a ranked season.',
+    description: 'An upcoming season changes freely. A running one keeps its start, and its end stays later than now; a finished one changes only its name (field error `locked`). No overlaps. `409 conflict` for an old `version`.',
+    schema: { params: S.SeasonIdParams, body: S.SeasonReplaceBody, response: { 200: S.SeasonResult } },
+    handler: (context, request) => {
+      const { version, ...input } = request.body as SeasonInput & { version: number };
+      const { season, changed } = new SeasonService(context).replace((request.params as { id: string }).id, version, input);
+      request.audit = { targetType: 'ranked_season', targetId: season.id, details: { name: season.name, changed } };
+      return { season, notices: [] };
+    },
+  },
+  {
+    method: 'DELETE',
+    url: '/api/admin/ranked/seasons/:id',
+    auth: 'admin',
+    writesData: true,
+    operationId: 'deleteRankedSeason',
+    tag: 'ranked',
+    summary: 'Delete a ranked season that has not started.',
+    description: 'A season that has started answers `409 season_started`. `409 conflict` for an old `version`.',
+    schema: { params: S.SeasonIdParams, querystring: S.SeasonDeleteQuery, response: { 204: S.NoContent } },
+    handler: (context, request, reply) => {
+      const version = Number((request.query as { version: string }).version);
+      const season = new SeasonService(context).delete((request.params as { id: string }).id, version);
+      request.audit = { targetType: 'ranked_season', targetId: season.id, details: { name: season.name } };
+      reply.code(204);
+      return null;
+    },
   },
   {
     method: 'GET',

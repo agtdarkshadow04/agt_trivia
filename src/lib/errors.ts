@@ -35,6 +35,14 @@ export const FIELD_CODES = [
   'too_many_words',
   /** #106: a notice for an optional field worth filling in. */
   'recommended',
+  /** #111: a season's end at or before its start. */
+  'not_after_start',
+  /** #111: a time that has passed where a future one is needed. */
+  'in_the_past',
+  /** #111: a season sharing time with another (`params.name`). */
+  'season_overlap',
+  /** #111: a time a started season keeps. */
+  'locked',
 ] as const;
 
 export type FieldCode = typeof FIELD_CODES[number];

@@ -179,13 +179,30 @@ export function endRun(db: Database, runId: string, status: 'finished' | 'forfei
 }
 
 /** A member's ended runs, newest first. */
-export function endedRuns(db: Database, memberId: string, limit: number): Run[] {
-  return (db.connection.prepare(`SELECT * FROM ranked_runs WHERE member_id = ? AND status != 'active'
-    ORDER BY finished_at DESC, id DESC LIMIT ?`).all(memberId, limit) as RunRow[]).map(toRun);
+/**
+ * A span of time runs count towards (#111): a season, or the off-season
+ * between two; a run belongs to the one in which it ended. Null ends are open.
+ */
+export interface RunWindow {
+  from: string | null;
+  to: string | null;
 }
 
-export function endedRunCount(db: Database, memberId: string): number {
-  return (db.connection.prepare("SELECT count(*) AS count FROM ranked_runs WHERE member_id = ? AND status != 'active'").get(memberId) as { count: number }).count;
+/** Every run ever: no seasons. */
+export const ALL_TIME: RunWindow = { from: null, to: null };
+
+/** ISO 8601 UTC text compares in time order; '~' sorts after any of it. */
+const bounds = (window: RunWindow) => [window.from ?? '', window.to ?? '~'];
+
+/** The member's ended runs in `window`, latest first. */
+export function endedRuns(db: Database, memberId: string, limit: number, window: RunWindow = ALL_TIME): Run[] {
+  return (db.connection.prepare(`SELECT * FROM ranked_runs WHERE member_id = ? AND status != 'active' AND finished_at >= ? AND finished_at < ?
+    ORDER BY finished_at DESC, id DESC LIMIT ?`).all(memberId, ...bounds(window), limit) as RunRow[]).map(toRun);
+}
+
+export function endedRunCount(db: Database, memberId: string, window: RunWindow = ALL_TIME): number {
+  return (db.connection.prepare("SELECT count(*) AS count FROM ranked_runs WHERE member_id = ? AND status != 'active' AND finished_at >= ? AND finished_at < ?")
+    .get(memberId, ...bounds(window)) as { count: number }).count;
 }
 
 export interface BoardRow {
@@ -201,18 +218,18 @@ export interface BoardRow {
   ratedAt: string;
 }
 
-/** The rating of every active member who chose to appear publicly (`leaderboard_opt_in`) and has ended at least one run. */
-export function boardRows(db: Database, ratingRuns: number): BoardRow[] {
+/** The rating of every active member who chose to appear publicly (`leaderboard_opt_in`) and has ended at least one run in `window`. */
+export function boardRows(db: Database, ratingRuns: number, window: RunWindow = ALL_TIME): BoardRow[] {
   return db.connection.prepare(`WITH ended AS (
       SELECT member_id, score, correct_count, counted_count, finished_at,
         row_number() OVER (PARTITION BY member_id ORDER BY finished_at DESC, id DESC) AS position,
         count(*) OVER (PARTITION BY member_id) AS runs
-      FROM ranked_runs WHERE status != 'active')
+      FROM ranked_runs WHERE status != 'active' AND finished_at >= ? AND finished_at < ?)
     SELECT members.id AS memberId, members.display_name AS displayName, avg(ended.score) AS rating, max(ended.runs) AS runs,
       sum(ended.correct_count) AS correct, sum(ended.counted_count) AS counted, max(ended.finished_at) AS ratedAt
     FROM ended JOIN members ON members.id = ended.member_id
     WHERE ended.position <= ? AND members.is_active = 1 AND members.leaderboard_opt_in = 1
-    GROUP BY members.id`).all(ratingRuns) as BoardRow[];
+    GROUP BY members.id`).all(...bounds(window), ratingRuns) as BoardRow[];
 }
 
 export interface RankedCategoryRow {

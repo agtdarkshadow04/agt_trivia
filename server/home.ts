@@ -56,7 +56,7 @@ export function homePage(context: AppContext, now = new Date()) {
       approvedAt: question.approvedAt,
       category: { shortName: question.shortName, name: question.categoryName },
     })),
-    rankedBoard: ranked ? publicRankedBoard(context).entries.slice(0, HOME_BOARD_ENTRIES) : null,
+    rankedBoard: ranked ? publicRankedBoard(context, now).entries.slice(0, HOME_BOARD_ENTRIES) : null,
     daily: values['daily.enabled'] ? { day: dayOf(now), questionCount: drawDaily(context, dayOf(now), values['daily.questionCount']).length } : null,
   };
 }

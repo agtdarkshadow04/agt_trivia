@@ -111,6 +111,17 @@ All notable changes to AGT Galactic Trivia are documented in this file. The form
   `daily.questionCount`, the public setting `daily`, `daily` on `GET /api/home`, migration `0021_daily_challenge`, and
   the error codes `daily_closed`, `daily_day_over` and `daily_answered`. Audited by day and question position, never
   the answer. Strings in every language.
+- **Ranked seasons and the Hall of Fame** (#111): the Admin plans seasons (name, start, end) under **Ranked seasons**
+  in the Settings tab (`GET`/`POST /api/admin/ranked/seasons`, `PUT`/`DELETE /api/admin/ranked/seasons/{id}`). Seasons
+  never overlap (`season_overlap`); a running season keeps its start, a finished one its times (`locked`), and only an
+  upcoming one can be deleted (`409 season_started`). A ranked run counts towards the season in which it ends; runs
+  that end between seasons make an off-season board that starts empty after each season. The ranked board and a
+  member's rating, rank and runs are those of the season or off-season now (`season`, `periodStartsAt` and
+  `periodEndsAt` on `GET /api/ranked/leaderboard`, `season` on `GET /api/member/ranked/me`). When a season ends, a
+  background job keeps its final top `ranked.hallOfFameSize` (new setting, 3) members of the public board as the
+  **Hall of Fame** below the board (`GET /api/ranked/hall-of-fame`); a member who later turns off **Show me
+  publicly** leaves their place empty until they turn it on again. Migration `0022_ranked_seasons`, audited by season
+  name and changed field names. Strings in every language.
 - **Backups include the uploaded images** (#107): `uploads/<uuid>.<ext>` for every image the database uses, copied
   with the database snapshot while writes wait (BAK-2, BAK-9). A restore checks each one (in the archive, an
   accepted image by its contents, and the type, size and checksum the database records; `archive_rejected` with the

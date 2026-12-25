@@ -428,4 +428,15 @@ img { max-width: 100%; }
 .daily-play { display: grid; gap: 0.25rem; }
 .daily-grid { margin: 0; font-size: 1.5rem; letter-spacing: 0.15rem; line-height: 1.4; overflow-wrap: anywhere; }
 .daily-summary { display: grid; gap: 0.5rem; }
+
+/* #111: the season the ranked board is, and the Hall of Fame below it. */
+.ranked-season { margin: 0 0 0.5rem; color: var(--agt-orange); font-weight: 600; }
+.hall-of-fame { margin-top: 2rem; }
+.hall-season { margin-top: 1.25rem; padding: 1rem 1.25rem; border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); }
+.hall-season h3 { margin: 0; overflow-wrap: anywhere; }
+.hall-dates { margin-top: 0.25rem; margin-bottom: 0; }
+.hall-entries { display: grid; gap: 0.35rem; margin: 0.75rem 0 0; padding-left: 2rem; }
+.hall-entries li::marker { color: var(--agt-orange); font-weight: 600; }
+.hall-name { margin-right: 0.75rem; font-weight: 600; overflow-wrap: anywhere; }
+.hall-rating { color: var(--muted); }
 .home-daily .daily-streak { margin-top: 0.25rem; }

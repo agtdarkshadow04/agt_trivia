@@ -166,6 +166,38 @@ export const saveDailyCategories = (categories: readonly { id: string; daily: bo
   adminRequest<{ categories: DailyCategory[] }>('/api/admin/daily/categories', { method: 'PUT', body: { categories } })
 );
 
+// --- Ranked seasons (#111) ---------------------------------------------------------
+
+export interface AdminSeason {
+  id: string;
+  name: string;
+  startsAt: string;
+  endsAt: string;
+  status: 'upcoming' | 'running' | 'finished';
+  finalized: boolean;
+  version: number;
+}
+
+export interface SeasonInput {
+  name: string;
+  startsAt: string;
+  endsAt: string;
+}
+
+export const listSeasons = () => adminRequest<AdminSeason[]>('/api/admin/ranked/seasons');
+
+export const createSeason = (input: SeasonInput) => (
+  adminRequest<{ season: AdminSeason }>('/api/admin/ranked/seasons', { method: 'POST', body: input })
+);
+
+export const replaceSeason = (id: string, version: number, input: SeasonInput) => (
+  adminRequest<{ season: AdminSeason }>(`/api/admin/ranked/seasons/${encodeURIComponent(id)}`, { method: 'PUT', body: { ...input, version } })
+);
+
+export const deleteSeason = (id: string, version: number) => (
+  adminRequest<void>(`/api/admin/ranked/seasons/${encodeURIComponent(id)}?version=${version}`, { method: 'DELETE' })
+);
+
 // --- Logs (LOG-18) -------------------------------------------------------------
 
 export type LogKind = 'server' | 'audit';

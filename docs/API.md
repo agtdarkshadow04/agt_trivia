@@ -96,6 +96,26 @@ in a row after the first adds 10, up to 50. A member's **rating** is the mean sc
 turned on **Show me publicly** (`leaderboardOptIn`) by rating, then accuracy, then who reached it first; members with fewer than 3
 ended runs are listed as `provisional`. Display names only (API-3).
 
+### Seasons and the Hall of Fame (#111)
+
+The Admin plans **seasons** with `/api/admin/ranked/seasons`: `{ name, startsAt, endsAt }`, times in ISO 8601 with
+any offset, stored as UTC (DATA-7). A season runs from `startsAt` (included) to `endsAt` (excluded); seasons never
+overlap (`season_overlap` with `{ name }` of the other season), and `endsAt` must be after `startsAt`
+(`not_after_start`). A new season, or an upcoming season's new start, can't be in the past (`in_the_past`). Once a
+season has started its `startsAt` is `locked`, and its end can move only to a time not yet passed; once it has
+finished, only its name changes (`endsAt` `locked`). Only an upcoming season can be deleted (`409 season_started`).
+Each change is at the season's `version` (`409 conflict` otherwise).
+
+A ranked run counts towards the season in which it **ended** (`finishedAt`), or towards the off-season, which runs from
+the end of the latest season to the start of the next and starts empty after each season. `GET
+/api/ranked/leaderboard`, a member's `GET /api/member/ranked/me` (rating, runs, rank, history) and the totals of a run
+are worked out over that period alone. Within a minute of a season's end, a background job keeps the season's final
+public board (members who turned on **Show me publicly**, with at least 3 runs) as its Hall of Fame: the top
+`ranked.hallOfFameSize` places (3 by default, the value then in force), once. `GET /api/ranked/hall-of-fame` shows
+each finished season, latest first, with the places of members who still appear publicly: a member who turns off
+**Show me publicly** leaves their place empty (the others keep theirs) until they turn it on again; a deleted
+member's place is gone.
+
 ## Daily Challenge (#110)
 
 While `daily.enabled` is on (`403 daily_closed` otherwise), everyone gets the same `daily.questionCount` questions
@@ -278,8 +298,11 @@ twice adds nothing. The audit log records the action, the files and the counts, 
 | `POST /api/member/ranked/runs/{id}/next` | Shows the current question and records when; `200 { run, question }` with `question` `{ position, type, prompt, choices: [{ id, text }], matches, unit, multi, servedAt, limitMs, deadline, remainingMs }`, or null once the run has finished |
 | `POST /api/member/ranked/runs/{id}/answers` | `{ position, choiceIds }` (or the answer field of the question's type, required): answers the question being shown; `200 { run, late }`, never whether it was right |
 | `GET /api/member/ranked/runs/{id}` | One of the member's runs: `{ id, status, questionCount, secondsPerQuestion, closedCount, startedAt, finishedAt, totals }`; `totals` (`{ score, correctCount, countedCount, averageAnswerMs, rating, ratingChange }`) only once ended |
-| `GET /api/member/ranked/me` | `{ enabled, questionsPerRun, secondsPerQuestion, rating, runs, provisional, accuracy, rank, activeRunId, history }`: the member's own rating and latest 20 ended runs (totals only) |
-| `GET /api/ranked/leaderboard` | Public while `ranked.enabled` is on: `{ ratingRuns, provisionalRuns, entries: [{ rank, displayName, rating, runs, accuracy }], provisional: [...] }` |
+| `GET /api/member/ranked/me` | `{ enabled, questionsPerRun, secondsPerQuestion, season, rating, runs, provisional, accuracy, rank, activeRunId, history }`: the member's own rating and latest 20 ended runs (totals only) of the season or off-season now (#111) |
+| `GET /api/ranked/leaderboard` | Public while `ranked.enabled` is on: `{ ratingRuns, provisionalRuns, season, periodStartsAt, periodEndsAt, entries: [{ rank, displayName, rating, runs, accuracy }], provisional: [...] }`, over the season running now (`season` `{ id, name, startsAt, endsAt }`) or the off-season (`season` null; `periodStartsAt` and `periodEndsAt` null when open-ended) (#111) |
+| `GET /api/ranked/hall-of-fame` | Public while `ranked.enabled` is on: every finished season, latest first (at most 20), `[{ id, name, startsAt, endsAt, entries: [{ place, displayName, rating, runs, accuracy }] }]`, only the places of members who appear publicly now (#111) |
+| `GET /api/admin/ranked/seasons`, `POST /api/admin/ranked/seasons` | Every season, by start: `[{ id, name, startsAt, endsAt, status, finalized, version }]` (`status` `upcoming`, `running` or `finished`; `finalized` once its Hall of Fame is kept); `POST { name, startsAt, endsAt }` → `201 { season, notices }` (#111) |
+| `PUT /api/admin/ranked/seasons/{id}`, `DELETE /api/admin/ranked/seasons/{id}?version=` | `PUT { name, startsAt, endsAt, version }` → `200 { season, notices }` under the rules above; `DELETE` an upcoming season → `204` (#111) |
 | `GET /api/admin/ranked/categories`, `PUT /api/admin/ranked/categories` | Every category `{ id, shortName, name, questionCount, ranked }` (`questionCount`: approved questions without an image, what ranked runs draw from, #108); `PUT { categories: [{ id, ranked }] }` changes only those listed; `200 { categories, notices }` |
 | `GET /api/daily` | Today's Daily Challenge (#110): `{ day, nextDayAt, questions }`, each question as in a quiz with its `position`; empty when no included category has approved questions. Writes nothing |
 | `POST /api/daily/check` | `{ day, questionId, answer }`: checks a visitor's answer like `POST /api/quiz/check`; stores nothing |
@@ -341,6 +364,7 @@ and `fields` lists field-level problems, each with a `field` (the request proper
 | `daily_closed` | 403 | The Daily Challenge while `daily.enabled` is off (#110) | — |
 | `daily_day_over` | 409 | The answer is for another day's challenge than today's (UTC) (#110) | `{ day }`: today |
 | `daily_answered` | 409 | The member has answered this question of today's challenge already (#110) | — |
+| `season_started` | 409 | A ranked season that has started cannot be deleted; rename it instead (#111) | — |
 | `question_not_current` | 409 | An answer to a question of the run that is not the one being shown (#66) | — |
 | `image_rejected` | 415 | An uploaded image is not a PNG, JPEG, WebP or GIF by its contents (never SVG), or its declared type or extension names another type (#107, SEC-9) | — |
 | `report_exists` | 409 | The member already has an open report on this question; nothing was saved | — |
@@ -363,7 +387,7 @@ and `fields` lists field-level problems, each with a `field` (the request proper
 
 Field codes: `required`, `too_long` (`{ max }`), `too_short` (`{ min }`), `out_of_range` (`{ min?, max? }`),
 `too_many` (`{ max }`), `too_large` (`{ max }` in MiB, a chosen image file, #107), `too_few` (`{ min }`, a list with too few items), `invalid_format`, `invalid_url`,
-`not_allowed`, `duplicate`, `mismatch` (`{ other }`), `same_as_setup_password`, `email_not_allowed` (an email address where AGT IAM needs a Traveller Name, spec IAM-5) and `correct_choice_required` (a
+`not_allowed`, `duplicate`, `mismatch` (`{ other }`), `not_after_start`, `in_the_past`, `season_overlap` (`{ name }`), `locked` (#111), `same_as_setup_password`, `email_not_allowed` (an email address where AGT IAM needs a Traveller Name, spec IAM-5) and `correct_choice_required` (a
 question without a correct answer); notices also use `too_many_words` and `recommended` (an optional field worth
 filling in, #106).
 

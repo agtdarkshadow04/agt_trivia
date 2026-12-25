@@ -23,6 +23,8 @@ export const rankedLimits = {
   ratingRuns: { min: 1, max: 50 },
   cooldownDays: { min: 0, max: 365 },
   boardSize: { min: 3, max: 100 },
+  /** #111: the places a finished season's Hall of Fame keeps. */
+  hallOfFameSize: { min: 1, max: 20 },
 } as const;
 
 /** CFG-6: the Daily Challenge's limits (`daily.*`, #110). */
@@ -603,6 +605,43 @@ export function resolutionNoteError(note: string): FieldError | null {
 // --- Moving a category's questions (#47) ---------------------------------------------
 
 /** The category to move every question of `sourceId` to: chosen, and not the same one. */
+/** #111: a ranked season as the Admin writes it; times are ISO 8601. */
+export interface SeasonInput {
+  name: string;
+  startsAt: string;
+  endsAt: string;
+}
+
+export const seasonLimits = { name: { max: 80 } } as const;
+
+/** An ISO 8601 date and time with a zone, as `Date` reads it; null otherwise. */
+function timeOf(value: string): number | null {
+  if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d{1,3})?)?(Z|[+-]\d{2}:\d{2})$/.test(value)) return null;
+  const time = Date.parse(value);
+  return Number.isFinite(time) ? time : null;
+}
+
+/** A season as stored: the name trimmed, the times as UTC ISO 8601 (DATA-7). Call after `seasonErrors()` finds none. */
+export function normalizeSeason(input: SeasonInput): SeasonInput {
+  return { name: input.name.trim(), startsAt: new Date(timeOf(input.startsAt)!).toISOString(), endsAt: new Date(timeOf(input.endsAt)!).toISOString() };
+}
+
+/**
+ * The field errors of a season on its own (#111): a name, two times, the end
+ * after the start. Overlaps, and what a started season may change, are the
+ * server's checks.
+ */
+export function seasonErrors(input: SeasonInput): FieldError[] {
+  const start = timeOf(input.startsAt);
+  const end = timeOf(input.endsAt);
+  return errorsOf(
+    textError('name', input.name, seasonLimits.name.max, 'The name'),
+    start === null ? fieldError('startsAt', input.startsAt ? 'invalid_format' : 'required', 'The start must be a date and time.') : null,
+    end === null ? fieldError('endsAt', input.endsAt ? 'invalid_format' : 'required', 'The end must be a date and time.')
+      : start !== null && end <= start ? fieldError('endsAt', 'not_after_start', 'The end must be after the start.') : null,
+  );
+}
+
 export function moveTargetError(sourceId: string, targetId: string): FieldError | null {
   if (!targetId.trim()) return fieldError('targetCategoryId', 'required', 'Choose the category to move the questions to.');
   if (targetId.trim().toLowerCase() === sourceId.toLowerCase()) return fieldError('targetCategoryId', 'not_allowed', 'Choose another category than this one.');

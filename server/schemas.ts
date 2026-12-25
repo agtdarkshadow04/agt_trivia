@@ -59,6 +59,7 @@ export const errorCodes = [
   'daily_closed',
   'daily_day_over',
   'daily_answered',
+  'season_started',
 ] as const;
 
 const Params = Type.Record(Type.String(), Type.Union([Type.String(), Type.Number(), Type.Boolean()]), {
@@ -860,13 +861,24 @@ export const RankedAnswerResult = object({
   late: Type.Boolean({ description: 'The answer came after the time limit and scores nothing. Never whether it was right.' }),
 });
 
+/** #111: a ranked season as anyone sees it; [startsAt, endsAt). */
+export const RankedSeason = object({
+  id: Type.String({ format: 'uuid' }),
+  name: Type.String(),
+  startsAt: Type.String({ format: 'date-time' }),
+  endsAt: Type.String({ format: 'date-time' }),
+});
+
+const SeasonNow = Type.Union([RankedSeason, Type.Null()], { description: 'The season running now (#111); null in the off-season.' });
+
 export const MyRanked = object({
   enabled: Type.Boolean({ description: '`ranked.enabled`.' }),
+  season: SeasonNow,
   questionsPerRun: Type.Integer({ description: '`ranked.questionsPerRun`: the questions of a new run.' }),
   secondsPerQuestion: Type.Integer({ description: '`ranked.secondsPerQuestion`: the time for each question of a new run.' }),
   rating: Type.Union([Type.Integer(), Type.Null()], { description: 'Null before the first ended run.' }),
-  runs: Type.Integer({ minimum: 0, description: 'Every ended run.' }),
-  provisional: Type.Boolean({ description: 'Fewer than 3 ended runs: listed below the ranked members.' }),
+  runs: Type.Integer({ minimum: 0, description: 'The runs ended this season, or this off-season (#111).' }),
+  provisional: Type.Boolean({ description: 'Fewer than 3 ended runs this season: listed below the ranked members.' }),
   accuracy: Type.Union([Type.Integer({ minimum: 0, maximum: 100 }), Type.Null()], { description: 'Correct answers in the rated runs, in percent.' }),
   rank: Type.Union([Type.Integer({ minimum: 1 }), Type.Null()], { description: 'On the ranked board; null when provisional or not shown publicly.' }),
   activeRunId: Type.Union([Type.String({ format: 'uuid' }), Type.Null()]),
@@ -890,11 +902,43 @@ const RankedBoardFields = {
 const RankedBoardEntry = object({ rank: Type.Integer({ minimum: 1 }), ...RankedBoardFields });
 
 export const RankedLeaderboard = object({
+  season: SeasonNow,
+  periodStartsAt: Type.Union([Type.String({ format: 'date-time' }), Type.Null()], { description: 'When the board started: the season\'s start, or the end of the last season (null before any).' }),
+  periodEndsAt: Type.Union([Type.String({ format: 'date-time' }), Type.Null()], { description: 'When the board ends: the season\'s end, or the next season\'s start (null when none is planned).' }),
   ratingRuns: Type.Integer({ description: '`ranked.ratingRuns`.' }),
   provisionalRuns: Type.Integer({ description: 'Members with fewer ended runs are provisional.' }),
   entries: Type.Array(RankedBoardEntry, { description: 'By rating, then accuracy, then who reached it first; at most `ranked.boardSize`.' }),
   provisional: Type.Array(object(RankedBoardFields), { description: 'By runs, then rating; at most `ranked.boardSize`.' }),
-}, 'Display names only (API-3).');
+}, 'The current season\'s board, or the off-season\'s (#111). Display names only (API-3).');
+
+export const HallOfFame = Type.Array(object({
+  ...RankedSeason.properties,
+  entries: Type.Array(object({
+    place: Type.Integer({ minimum: 1, description: 'The final place; the places of members who no longer appear publicly stay empty.' }),
+    ...RankedBoardFields,
+  }), { maxItems: 20 }),
+}), { description: 'Every finished season whose Hall of Fame was kept, latest first (a plain array, API-8). Display names only (API-3).' });
+
+const AdminSeason = object({
+  ...RankedSeason.properties,
+  status: Type.Union([Type.Literal('upcoming'), Type.Literal('running'), Type.Literal('finished')]),
+  finalized: Type.Boolean({ description: 'Its Hall of Fame is kept.' }),
+  version: Type.Integer({ minimum: 1 }),
+});
+
+export const AdminSeasonList = Type.Array(AdminSeason, { description: 'Every season, earliest first (a plain array, API-8).' });
+
+const SeasonFields = {
+  name: Type.String({ maxLength: 200 }),
+  startsAt: Type.String({ maxLength: 40, description: 'ISO 8601 with a time zone; stored in UTC.' }),
+  endsAt: Type.String({ maxLength: 40, description: 'ISO 8601 with a time zone; after the start.' }),
+};
+
+export const SeasonBody = object(SeasonFields);
+export const SeasonReplaceBody = object({ ...SeasonFields, version: Type.Integer({ minimum: 1, description: 'The version that was read; `409 conflict` when it has changed since.' }) });
+export const SeasonIdParams = object({ id: Type.String({ maxLength: 64 }) });
+export const SeasonDeleteQuery = object({ version: Type.String({ pattern: '^[1-9][0-9]{0,9}$', description: 'The season version that was read; `409 conflict` when it has changed since.' }) });
+export const SeasonResult = object({ season: AdminSeason, notices: Type.Array(Type.Ref('FieldError'), { description: 'Non-blocking warnings (API-2); always empty for seasons.' }) });
 
 const RankedCategory = object({
   id: Type.String({ format: 'uuid' }),

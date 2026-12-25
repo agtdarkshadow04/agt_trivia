@@ -387,8 +387,23 @@ export interface RankedQuestion {
 }
 
 /** A member's own ranked standing (#66). */
+/** #111: a ranked season, the span [startsAt, endsAt). */
+export interface RankedSeason {
+  id: string;
+  name: string;
+  startsAt: string;
+  endsAt: string;
+}
+
+/** #111: a finished season's final top places; a member who no longer appears publicly leaves an empty place. */
+export interface HallOfFameSeason extends RankedSeason {
+  entries: { place: number; displayName: string; rating: number; runs: number; accuracy: number }[];
+}
+
 export interface MyRanked {
   enabled: boolean;
+  /** #111: the season running now; null in the off-season. `rating`, `runs` and `rank` are this season's, or this off-season's. */
+  season: RankedSeason | null;
   questionsPerRun: number;
   secondsPerQuestion: number;
   rating: number | null;
@@ -411,6 +426,11 @@ export interface RankedBoardEntry {
 }
 
 export interface RankedLeaderboard {
+  /** #111: the season running now, or null in the off-season, whose board this is. */
+  season: RankedSeason | null;
+  /** When the board started (null before any season) and ends (null when no season is planned). */
+  periodStartsAt: string | null;
+  periodEndsAt: string | null;
   ratingRuns: number;
   provisionalRuns: number;
   entries: RankedBoardEntry[];
