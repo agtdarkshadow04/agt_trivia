@@ -224,6 +224,11 @@ test('a member\'s last question withdrawn as they answer it finishes the day wit
   await answer(page, true, false);
   await answer(page, true, false);
   await status(last, 'unpublish');
+  // A slow connection: the attempt is read again slowly after the answer is refused.
+  await page.route('**/api/member/daily', async (route) => {
+    await new Promise((resolve) => setTimeout(resolve, 1500));
+    await route.continue();
+  });
   try {
     await page.getByRole('radio', { name: /^Right/ }).first().check();
     await page.getByRole('button', { name: 'Lock answer' }).click();

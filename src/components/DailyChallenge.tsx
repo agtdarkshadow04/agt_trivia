@@ -110,7 +110,6 @@ export function DailyChallenge({ member, onSignIn }: { member: MemberSession | n
         const update = ({ attempt, streak }: { attempt: DailyAttempt | null; streak: DailyStreak | null }) => setState((now) => (
           now.status === 'ready' ? { status: 'ready', daily: { ...now.daily, attempt, streak } } : now));
         if (result !== 'withdrawn') update(result);
-        setSession((now) => (now && currentQuestion(now)?.id === question.id ? lockAnswer(now, answer, result === 'withdrawn' ? 'withdrawn' : result.check) : now));
         // Withdrawn as it was answered: the server left it out, which may have finished the day; its attempt and
         // streak are read again, keeping this session for the review.
         if (result === 'withdrawn') {
@@ -120,6 +119,8 @@ export function DailyChallenge({ member, onSignIn }: { member: MemberSession | n
             // Reloaded once the session ends, when the attempt still looks open.
           }
         }
+        // Locked only now, so View results waits for the attempt to be current.
+        setSession((now) => (now && currentQuestion(now)?.id === question.id ? lockAnswer(now, answer, result === 'withdrawn' ? 'withdrawn' : result.check) : now));
       } else {
         const check = await checkDailyAnswer(daily.day, question.id, answer);
         setSession((now) => (now && currentQuestion(now)?.id === question.id ? lockAnswer(now, answer, check) : now));
