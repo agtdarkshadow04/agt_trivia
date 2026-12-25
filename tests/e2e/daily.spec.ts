@@ -163,6 +163,85 @@ test('a member\'s first answer starts their attempt, which they continue and fin
   expect(watched.consoleErrors).toEqual([]);
 });
 
+/** A new Player signed in on `page`, for a day of their own. */
+async function newPlayer(page: Page) {
+  const username = `e2e.d${Date.now() % 1_000_000}`;
+  const response = await admin.post('/api/admin/members', {
+    headers: { 'x-agt-request': '1' },
+    data: { username, displayName: `Traveller ${username}`, role: 'Player', password },
+  });
+  expect(response.status(), await response.text()).toBe(201);
+  await page.goto('/?page=login');
+  await page.getByLabel('Username').fill(username);
+  await page.getByLabel('Password').fill(password);
+  await page.getByRole('button', { name: 'Sign in' }).click();
+  await expect(page.getByRole('heading', { name: 'Test your knowledge of the galaxy' })).toBeVisible();
+}
+
+test('a member whose day changed before their first answer continues with the question their page never had', async ({ page }) => {
+  await newPlayer(page);
+  await page.goto('/?page=daily');
+  await page.getByRole('button', { name: "Start today's challenge" }).click();
+  // The page has three questions; the Admin makes it four before the first answer, so the attempt holds four.
+  await settings({ 'daily.questionCount': 4 });
+  try {
+    await answer(page, true, false);
+    await answer(page, true, false);
+    await answer(page, true, true);
+    // The server still waits for the fourth: not done, but Continue today's challenge with it.
+    await expect(page.getByRole('button', { name: "Continue today's challenge" })).toBeVisible();
+    await expect(page.getByRole('heading', { level: 1, name: "Today's challenge is done" })).toHaveCount(0);
+    await page.getByRole('button', { name: "Continue today's challenge" }).click();
+    await expect(page.getByText('Question 1 of 1')).toBeVisible();
+    await answer(page, true, true);
+    await expect(page.getByRole('heading', { level: 1, name: "Today's challenge is done" })).toBeVisible();
+    await expect(page.getByRole('img', { name: 'Your answers in order: 4 of 4 right' })).toHaveText('🟩🟩🟩🟩');
+    await expect(page.locator('.daily-streak')).toContainText('Current streak1');
+  } finally {
+    await settings({ 'daily.questionCount': 3 });
+  }
+});
+
+test('a member\'s last question withdrawn as they answer it finishes the day with its streak', async ({ page, playwright }) => {
+  const moderatorName = `e2e.m${Date.now() % 1_000_000}`;
+  expect((await admin.post('/api/admin/members', {
+    headers: { 'x-agt-request': '1' },
+    data: { username: moderatorName, displayName: `Moderator ${moderatorName}`, role: 'Moderator', password },
+  })).status()).toBe(201);
+  const moderator = await playwright.request.newContext({ baseURL: test.info().project.use.baseURL, extraHTTPHeaders: { 'x-agt-request': '1' } });
+  expect((await moderator.post('/api/member/login', { data: { username: moderatorName, password } })).status()).toBe(200);
+  const status = async (id: string, verb: 'unpublish' | 'submit' | 'approve') => {
+    const { version } = await (await moderator.get(`/api/member/questions/${id}`)).json() as { version: number };
+    const response = await moderator.post(`/api/member/questions/${id}/${verb}`, { data: { version } });
+    expect(response.status(), await response.text()).toBe(200);
+  };
+
+  await newPlayer(page);
+  await page.goto('/?page=daily');
+  const { questions } = await (await admin.get('/api/daily')).json() as { questions: { id: string }[] };
+  const last = questions[questions.length - 1].id;
+  await page.getByRole('button', { name: "Start today's challenge" }).click();
+  await answer(page, true, false);
+  await answer(page, true, false);
+  await status(last, 'unpublish');
+  try {
+    await page.getByRole('radio', { name: /^Right/ }).first().check();
+    await page.getByRole('button', { name: 'Lock answer' }).click();
+    await page.getByRole('button', { name: 'View results' }).click();
+    await expect(page.getByRole('heading', { level: 1, name: "Today's challenge is done" })).toBeVisible();
+    await expect(page.getByRole('img', { name: 'Your answers in order: 2 of 2 right' })).toHaveText('🟩🟩⬛');
+    // The server's streak, not the one loaded with the page.
+    await expect(page.locator('.daily-streak')).toContainText('Current streak1');
+    await expect(page.locator('.daily-streak')).toContainText('Best streak1');
+    // The review stays.
+    await expect(page.getByText('Review your answers')).toBeVisible();
+  } finally {
+    await status(last, 'submit');
+    await status(last, 'approve');
+    await moderator.dispose();
+  }
+});
+
 test('the Daily Challenge fits every width, and 300 px at 2× text (UI-12, A11Y-6)', async ({ page }) => {
   await page.goto('/?page=daily');
   await expect(page.getByRole('button', { name: "Start today's challenge" })).toBeVisible();

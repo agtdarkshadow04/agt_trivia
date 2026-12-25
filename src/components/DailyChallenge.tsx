@@ -53,11 +53,14 @@ export function DailyChallenge({ member, onSignIn }: { member: MemberSession | n
   const [state, setState] = useState<LoadState>({ status: 'loading' });
   const [session, setSession] = useState<QuizSession | null>(null);
   const [dayOver, setDayOver] = useState(false);
+  const sessionOver = session !== null && isFinished(session);
+  // A member's day is done when the server says so; a visitor's when they played every question.
+  const done = state.status === 'ready' && (member ? Boolean(state.daily.attempt?.finished) : sessionOver);
   // Focus moves to each view's heading: the intro, the results, the day being over.
   const view = state.status !== 'ready' ? state.status
     : dayOver ? 'over'
-      : session && !isFinished(session) ? 'playing'
-        : state.daily.attempt?.finished || session ? 'done' : 'intro';
+      : session && !sessionOver ? 'playing'
+        : done ? 'done' : 'intro';
   const heading = useViewHeading(`daily:${view}`);
 
   const load = useCallback(async () => {
@@ -72,6 +75,12 @@ export function DailyChallenge({ member, onSignIn }: { member: MemberSession | n
     }
   }, [member]);
   useEffect(() => { void load(); }, [load]);
+  // The member played every question loaded, but their attempt still waits for one this page never had (the day's
+  // questions changed before their first answer): reloading offers Continue today's challenge with it.
+  const unfinished = member !== null && sessionOver && state.status === 'ready' && !state.daily.attempt?.finished;
+  useEffect(() => {
+    if (unfinished) void load();
+  }, [unfinished, load]);
 
   if (state.status !== 'ready') {
     return (
@@ -98,10 +107,19 @@ export function DailyChallenge({ member, onSignIn }: { member: MemberSession | n
     try {
       if (member) {
         const result = await answerDaily(daily.day, question.id, answer);
-        if (result !== 'withdrawn') {
-          setState((now) => (now.status === 'ready' ? { status: 'ready', daily: { ...now.daily, attempt: result.attempt, streak: result.streak } } : now));
-        }
+        const update = ({ attempt, streak }: { attempt: DailyAttempt | null; streak: DailyStreak | null }) => setState((now) => (
+          now.status === 'ready' ? { status: 'ready', daily: { ...now.daily, attempt, streak } } : now));
+        if (result !== 'withdrawn') update(result);
         setSession((now) => (now && currentQuestion(now)?.id === question.id ? lockAnswer(now, answer, result === 'withdrawn' ? 'withdrawn' : result.check) : now));
+        // Withdrawn as it was answered: the server left it out, which may have finished the day; its attempt and
+        // streak are read again, keeping this session for the review.
+        if (result === 'withdrawn') {
+          try {
+            update(await getMemberDaily());
+          } catch {
+            // Reloaded once the session ends, when the attempt still looks open.
+          }
+        }
       } else {
         const check = await checkDailyAnswer(daily.day, question.id, answer);
         setSession((now) => (now && currentQuestion(now)?.id === question.id ? lockAnswer(now, answer, check) : now));
@@ -153,8 +171,7 @@ export function DailyChallenge({ member, onSignIn }: { member: MemberSession | n
     );
   }
 
-  const finished = daily.attempt?.finished || (session !== null && isFinished(session));
-  if (finished) {
+  if (done) {
     const outcomes = daily.attempt ? attemptOutcomes(daily.attempt) : sessionOutcomes(session!);
     const score = outcomes.filter((outcome) => outcome === 'correct').length;
     const total = outcomes.filter((outcome) => outcome !== 'left_out').length;
